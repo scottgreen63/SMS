@@ -472,32 +472,32 @@ namespace SMS_Application.CommandHandlers
             return !string.Equals(previous, current, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static SMS_Domain.Events.MitigationPriority MapMitigationPriority(Mitigation mitigation)
+        private static SMS_Domain.Enums.MitigationPriority MapMitigationPriority(Mitigation mitigation)
         {
             var progress = mitigation.Progress;
             var cost = mitigation.EstimatedCost ?? 0m;
 
             if (cost >= 100000m)
             {
-                return SMS_Domain.Events.MitigationPriority.Emergency;
+                return SMS_Domain.Enums.MitigationPriority.Emergency;
             }
 
             if (cost >= 50000m)
             {
-                return SMS_Domain.Events.MitigationPriority.Critical;
+                return SMS_Domain.Enums.MitigationPriority.Critical;
             }
 
             if (cost >= 25000m || progress > 50)
             {
-                return SMS_Domain.Events.MitigationPriority.High;
+                return SMS_Domain.Enums.MitigationPriority.High;
             }
 
             if (cost >= 10000m)
             {
-                return SMS_Domain.Events.MitigationPriority.Medium;
+                return SMS_Domain.Enums.MitigationPriority.Medium;
             }
 
-            return SMS_Domain.Events.MitigationPriority.Low;
+            return SMS_Domain.Enums.MitigationPriority.Low;
         }
     }
 

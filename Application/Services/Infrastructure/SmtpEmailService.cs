@@ -301,14 +301,17 @@ public class SmtpEmailService : IEmailService
     /// </summary>
     private static MailPriority MapPriority(EmailPriority priority)
     {
-        return priority switch
+        if (priority == EmailPriority.Low)
         {
-            EmailPriority.Low => MailPriority.Low,
-            EmailPriority.Normal => MailPriority.Normal,
-            EmailPriority.High => MailPriority.High,
-            EmailPriority.Urgent => MailPriority.High,
-            _ => MailPriority.Normal
-        };
+            return MailPriority.Low;
+        }
+
+        if (priority == EmailPriority.High || priority == EmailPriority.Urgent)
+        {
+            return MailPriority.High;
+        }
+
+        return MailPriority.Normal;
     }
 
     #endregion

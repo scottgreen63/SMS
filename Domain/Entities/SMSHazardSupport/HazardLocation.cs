@@ -64,13 +64,3 @@ public sealed class HazardLocationID : BaseID<string>
     public HazardLocationID(string id) : base(id) { }
 }
 
-/// <summary>
-/// HazardLocation Status Enumeration
-/// </summary>
-public enum HazardLocationStatus
-{
-    Active,
-    Inactive,
-    Pending
-}
-

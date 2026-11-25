@@ -1,6 +1,7 @@
 using SMS_Domain.Enums;
 using SMS_Domain.Events;
 using SMS_Application.Services;
+using SMS_Application.Common;
 using SMS_Domain.Errors;
 
 using SMS_Shared.Configuration;
@@ -14,6 +15,8 @@ namespace SMS3.Components.Pages.SMSRiskManagement;
 
 public partial class ReportValidation : ComponentBase
 {
+    private const string InvestigationNotificationGroupCode = "AG-0006";
+
     [Parameter] public string ReportId { get; set; } = "";
 
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
@@ -21,6 +24,7 @@ public partial class ReportValidation : ComponentBase
     [Inject] private ILogger<ReportValidation> _logger { get; set; } = default!;
     [Inject] private NavigationManager _navigation { get; set; } = default!;
     [Inject] private IBaseEventBus _eventBus { get; set; } = default!;
+    [Inject] private IConfiguration _configuration { get; set; } = default!;
 
     [Inject] private INotificationHelper _notificationHelper { get; set; } = default!;
     [Inject] private DialogService _dialogService { get; set; } = default!;
@@ -666,7 +670,15 @@ public partial class ReportValidation : ComponentBase
                 if (createResult.IsSuccess)
                 {
                     var newInvestigation = createResult.Value;
-                    await _notificationHelper.ShowSuccessAsync($"Investigation {newInvestigation.Code} created successfully");
+                    var emailQueued = await QueueInvestigationCreatedEmailAsync(newInvestigation);
+                    if (emailQueued)
+                    {
+                        await _notificationHelper.ShowSuccessAsync($"Investigation {newInvestigation.Code} created and notification email queued.");
+                    }
+                    else
+                    {
+                        await _notificationHelper.ShowSuccessAsync($"Investigation {newInvestigation.Code} created.");
+                    }
                     var navigationUrl = $"/SMSRiskManagement/Investigations/{newInvestigation.Code}/{_reportHazard.Code}";
                     _logger.LogInformation("Navigating to new investigation: {Url}", navigationUrl);
 
@@ -690,6 +702,142 @@ public partial class ReportValidation : ComponentBase
             _logger.LogError(ex, "Error handling investigation for ReportId: {ReportId}", ReportId);
             await _notificationHelper.ShowErrorAsync("Error handling investigation. Please try again.");
         }
+    }
+
+    private async Task<bool> QueueInvestigationCreatedEmailAsync(Investigation investigation)
+    {
+        try
+        {
+            if (investigation is null || string.IsNullOrWhiteSpace(investigation.Code))
+            {
+                _logger.LogWarning("Skipping investigation created email queue because investigation context is missing.");
+                return false;
+            }
+
+            var recipientTokens = BuildInvestigationNotificationRecipientTokens();
+            if (recipientTokens.Count == 0)
+            {
+                _logger.LogWarning("Investigation created email queue skipped for {InvestigationCode}: no recipient tokens resolved.", investigation.Code);
+                await _notificationHelper.ShowWarningAsync("Investigation created, but no email recipients were resolved for queueing.");
+                return false;
+            }
+
+            var subject = $"SMS Investigation Created - {investigation.Code} / {(_reportHazard?.Code ?? string.Empty)}";
+            var body = BuildInvestigationCreatedEmailHtml(investigation);
+
+            var emailEvent = new EmailNotificationEvent(
+                toRecipients: recipientTokens,
+                subject: subject,
+                body: body,
+                isHtmlContent: true,
+                priority: EmailPriority.High,
+                reportId: ReportId,
+                workflowType: "InvestigationCreatedFromValidation",
+                relatedEntityType: "Investigation",
+                relatedEntityId: investigation.Code,
+                emailMetadata: new Dictionary<string, object>
+                {
+                    { "ReportCode", ReportId ?? string.Empty },
+                    { "HazardCode", _reportHazard?.Code ?? string.Empty },
+                    { "InvestigationCode", investigation.Code },
+                    { "ValidationDecision", _selectedValidationDecision?.Value ?? string.Empty },
+                    { "LeadInvestigatorUserCode", _leadInvestigator ?? string.Empty }
+                });
+
+            var publishResult = await _eventBus.PublishIntegrationEventAsync(emailEvent, EventExecutionMode.Manual, CancellationToken.None);
+            if (publishResult.IsFailure)
+            {
+                _logger.LogWarning(
+                    "Failed to queue investigation created email for {InvestigationCode}: {Error}",
+                    investigation.Code,
+                    publishResult.Error?.Message ?? "Unknown queue error");
+                await _notificationHelper.ShowWarningAsync("Investigation created, but the notification email could not be queued.");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unexpected error while queueing investigation created email for report {ReportId}", ReportId);
+            await _notificationHelper.ShowWarningAsync("Investigation created, but an error occurred while queueing the notification email.");
+            return false;
+        }
+    }
+
+    private List<string> BuildInvestigationNotificationRecipientTokens()
+    {
+        var configuredGroups = _configuration
+            .GetSection("NotificationEvents:InvestigationCreatedFromValidation:Recipients:Groups")
+            .Get<string[]>()
+            ?.Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => x.Trim())
+            .ToList()
+            ?? new List<string>();
+
+        if (configuredGroups.Count == 0)
+        {
+            configuredGroups.Add(InvestigationNotificationGroupCode);
+        }
+
+        var recipientTokens = new List<string>(configuredGroups);
+
+        if (!string.IsNullOrWhiteSpace(_leadInvestigator))
+        {
+            recipientTokens.Add(_leadInvestigator.Trim());
+        }
+
+        return recipientTokens
+            .Where(token => !string.IsNullOrWhiteSpace(token))
+            .Select(token => token.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private string BuildInvestigationCreatedEmailHtml(Investigation investigation)
+    {
+        var investigatorDisplay = AvailableInvestigators
+            .FirstOrDefault(x => string.Equals(x.Code, _leadInvestigator, StringComparison.OrdinalIgnoreCase))
+            ?.DisplayName;
+
+        var assignedInvestigatorText = string.IsNullOrWhiteSpace(investigatorDisplay)
+            ? (_leadInvestigator ?? string.Empty)
+            : $"{investigatorDisplay} ({_leadInvestigator})";
+
+        return SMSEmailTemplateBuilder.BuildStandardEmail(
+            title: "Investigation Created",
+            introHtml: "An investigation has been created from a Report Validation decision requiring investigation.",
+            summaryFields:
+            [
+                new SMSEmailField { Label = "Report ID", Value = ReportId ?? string.Empty },
+                new SMSEmailField { Label = "Hazard ID", Value = _reportHazard?.Code ?? string.Empty },
+                new SMSEmailField { Label = "Investigation ID", Value = investigation.Code ?? string.Empty },
+                new SMSEmailField { Label = "Assigned Investigator", Value = assignedInvestigatorText }
+            ],
+            sections:
+            [
+                new SMSEmailSection
+                {
+                    Title = "Validation Context",
+                    Fields =
+                    [
+                        new SMSEmailField { Label = "Decision", Value = _selectedValidationDecision?.Name ?? string.Empty },
+                        new SMSEmailField { Label = "Submitted By", Value = _currentUserService?.UserCode ?? string.Empty },
+                        new SMSEmailField { Label = "Submitted On", Value = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") },
+                        new SMSEmailField { Label = "Validation Comments", Value = _validationComments ?? string.Empty, IsFullWidth = true }
+                    ]
+                },
+                new SMSEmailSection
+                {
+                    Title = "Investigation Details",
+                    Fields =
+                    [
+                        new SMSEmailField { Label = "Objectives", Value = investigation.InvestigationObjectives ?? string.Empty, IsFullWidth = true },
+                        new SMSEmailField { Label = "Notes", Value = investigation.InvestigationNotes ?? string.Empty, IsFullWidth = true }
+                    ]
+                }
+            ],
+            footerHtml: "This email was queued from Report Validation and requires manual execution from EventBus settings.");
     }
 
     private async Task HandleNotSmsRisk()

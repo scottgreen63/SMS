@@ -10,6 +10,7 @@
 
 using SMS_Domain.Common;
 using SMS_Domain.Entities;
+using SMS_Domain.Enums;
 using SMS_Domain.Interfaces;
 
 namespace SMS_Domain.Events;
@@ -49,8 +50,8 @@ public class SPIComplianceChangedEvent : BaseDomainEvent, IEventSource
 
     public string SPICode { get; private set; }
     public string SPIName { get; private set; }
-    public SPIComplianceStatus PreviousStatus { get; private set; }
-    public SPIComplianceStatus NewStatus { get; private set; }
+    public SMS_Domain.Enums.SPIComplianceStatus PreviousStatus { get; private set; }
+    public SMS_Domain.Enums.SPIComplianceStatus NewStatus { get; private set; }
     public decimal CurrentValue { get; private set; }
     public decimal ComplianceThreshold { get; private set; }
     public string ComplianceStandard { get; private set; }
@@ -68,8 +69,8 @@ public class SPIComplianceChangedEvent : BaseDomainEvent, IEventSource
         SMSEventID id,
         string spiCode,
         string spiName,
-        SPIComplianceStatus previousStatus,
-        SPIComplianceStatus newStatus,
+        SMS_Domain.Enums.SPIComplianceStatus previousStatus,
+        SMS_Domain.Enums.SPIComplianceStatus newStatus,
         decimal currentValue,
         decimal complianceThreshold,
         string complianceStandard,
@@ -96,16 +97,4 @@ public class SPIComplianceChangedEvent : BaseDomainEvent, IEventSource
         RegulatoryReportingDeadline = regulatoryReportingDeadline;
         RegulatoryBody = regulatoryBody ?? "";
     }
-}
-
-/// <summary>
-/// SPI compliance status enumeration
-/// </summary>
-public enum SPIComplianceStatus
-{
-    Unknown = 0,
-    Compliant = 1,
-    NonCompliant = 2,
-    AtRisk = 3,
-    UnderReview = 4
 }

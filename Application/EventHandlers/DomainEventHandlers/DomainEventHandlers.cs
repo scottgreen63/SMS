@@ -1218,7 +1218,7 @@ public sealed class SPIComplianceChangedEventHandler : BaseDomainEventHandler<SP
             domainEvent.CurrentValue,
             domainEvent.ComplianceThreshold);
 
-        if (domainEvent.NewStatus == SMS_Domain.Events.SPIComplianceStatus.NonCompliant || domainEvent.NewStatus == SMS_Domain.Events.SPIComplianceStatus.AtRisk)
+        if (domainEvent.NewStatus == SMS_Domain.Enums.SPIComplianceStatus.NonCompliant || domainEvent.NewStatus == SMS_Domain.Enums.SPIComplianceStatus.AtRisk)
         {
             _logger.LogApplicationWarning(
                 "[SPI COMPLIANCE] SPI {SPICode} is {Status}. Regulatory reporting required: {RequiresRegulatoryReporting}",
@@ -1232,13 +1232,28 @@ public sealed class SPIComplianceChangedEventHandler : BaseDomainEventHandler<SP
 
     protected override async Task<Result> HandleUIEventAsync(SPIComplianceChangedEvent domainEvent, CancellationToken cancellationToken)
     {
-        var (severity, priority, title) = domainEvent.NewStatus switch
+        var severity = UINotificationSeverity.Info;
+        var priority = UIEventPriority.Normal;
+        var title = "SPI Compliance Updated";
+
+        if (domainEvent.NewStatus == SMS_Domain.Enums.SPIComplianceStatus.NonCompliant)
         {
-            SMS_Domain.Events.SPIComplianceStatus.NonCompliant => (UINotificationSeverity.Error, UIEventPriority.Critical, "SPI Non-Compliant"),
-            SMS_Domain.Events.SPIComplianceStatus.AtRisk => (UINotificationSeverity.Warning, UIEventPriority.High, "SPI At Risk"),
-            SMS_Domain.Events.SPIComplianceStatus.Compliant => (UINotificationSeverity.Success, UIEventPriority.Low, "SPI Compliant"),
-            _ => (UINotificationSeverity.Info, UIEventPriority.Normal, "SPI Compliance Updated")
-        };
+            severity = UINotificationSeverity.Error;
+            priority = UIEventPriority.Critical;
+            title = "SPI Non-Compliant";
+        }
+        else if (domainEvent.NewStatus == SMS_Domain.Enums.SPIComplianceStatus.AtRisk)
+        {
+            severity = UINotificationSeverity.Warning;
+            priority = UIEventPriority.High;
+            title = "SPI At Risk";
+        }
+        else if (domainEvent.NewStatus == SMS_Domain.Enums.SPIComplianceStatus.Compliant)
+        {
+            severity = UINotificationSeverity.Success;
+            priority = UIEventPriority.Low;
+            title = "SPI Compliant";
+        }
 
         var uiEvent = new UINotificationEvent(
             severity: severity,

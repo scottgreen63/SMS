@@ -659,7 +659,7 @@ public class SafetyPerformanceIndicatorService : ISafetyPerformanceIndicatorServ
     /// <summary>
     /// Gets SPI compliance status
     /// </summary>
-    public async Task<Result<List<SPIComplianceStatus>>> GetComplianceStatusAsync(
+    public async Task<Result<List<SMS_Domain.Entities.SPIComplianceStatus>>> GetComplianceStatusAsync(
         List<string>? spiIds = null, DateTime? asOfDate = null, CancellationToken ct = default)
     {
         try
@@ -669,7 +669,7 @@ public class SafetyPerformanceIndicatorService : ISafetyPerformanceIndicatorServ
             var allSpisResult = await _dataService.GetAllSafetyPerformanceIndicatorsAsync(ct);
             if (allSpisResult.IsFailure)
             {
-                return Result<List<SPIComplianceStatus>>.Failure<List<SPIComplianceStatus>>(allSpisResult.Error);
+                return Result<List<SMS_Domain.Entities.SPIComplianceStatus>>.Failure<List<SMS_Domain.Entities.SPIComplianceStatus>>(allSpisResult.Error);
             }
 
             var spis = allSpisResult.Value.ToList();
@@ -684,7 +684,7 @@ public class SafetyPerformanceIndicatorService : ISafetyPerformanceIndicatorServ
                 var currentValue = spi.GetCurrentValue();
                 var lastMeasurement = spi.DataPoints?.OrderByDescending(dp => dp.MeasurementDate).FirstOrDefault();
 
-                return new SPIComplianceStatus
+                return new SMS_Domain.Entities.SPIComplianceStatus
                 {
                     SPIId = spi.Id.Value,
                     SPIName = spi.Name,
@@ -697,12 +697,12 @@ public class SafetyPerformanceIndicatorService : ISafetyPerformanceIndicatorServ
                 };
             }).ToList();
 
-            return Result<List<SPIComplianceStatus>>.Success(complianceStatuses);
+            return Result<List<SMS_Domain.Entities.SPIComplianceStatus>>.Success(complianceStatuses);
         }
         catch (Exception ex)
         {
             _logger.LogApplicationError(ex, "Error getting SPI compliance status");
-            return Result<List<SPIComplianceStatus>>.Failure<List<SPIComplianceStatus>>(DomainErrors.SPIError.NotFound);
+            return Result<List<SMS_Domain.Entities.SPIComplianceStatus>>.Failure<List<SMS_Domain.Entities.SPIComplianceStatus>>(DomainErrors.SPIError.NotFound);
         }
     }
 

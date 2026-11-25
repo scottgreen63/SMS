@@ -8,6 +8,8 @@
 // </copyright>
 //-----------------------------------------------------------------------
 
+using SMS_Domain.Enums;
+
 namespace SMS_Domain.Events;
 
 /// <summary>
@@ -58,7 +60,7 @@ public class EmailNotificationEvent : IBaseIntegrationEvent
         string subject,
         string body,
         bool isHtmlContent = true,
-        EmailPriority priority = EmailPriority.Normal,
+        EmailPriority? priority = null,
         IntegrationDeliveryMode deliveryMode = IntegrationDeliveryMode.BestEffort,
         string? reportId = null,
         string? workflowType = null,
@@ -82,7 +84,7 @@ public class EmailNotificationEvent : IBaseIntegrationEvent
         Subject = subject ?? throw new ArgumentNullException(nameof(subject));
         Body = body ?? throw new ArgumentNullException(nameof(body));
         IsHtmlContent = isHtmlContent;
-        Priority = priority;
+        Priority = priority ?? EmailPriority.Normal;
         DeliveryMode = deliveryMode;
         WorkflowType = workflowType;
         RelatedEntityType = relatedEntityType;
@@ -117,17 +119,6 @@ public class EmailNotificationEvent : IBaseIntegrationEvent
 
         return string.Empty;
     }
-}
-
-/// <summary>
-/// Email priority levels
-/// </summary>
-public enum EmailPriority
-{
-    Low = 0,
-    Normal = 1,
-    High = 2,
-    Urgent = 3
 }
 
 /// <summary>

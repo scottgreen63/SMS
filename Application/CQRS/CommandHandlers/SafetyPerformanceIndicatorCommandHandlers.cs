@@ -830,7 +830,7 @@ internal static class SPIDataPointEventPublisher
                 complianceStandard: "TARGET_ALIGNMENT",
                 reportingPeriod: currentDataPoint.Period,
                 complianceCheckDate: DateTime.Now,
-                requiresRegulatoryReporting: newStatus is SMS_Domain.Events.SPIComplianceStatus.NonCompliant or SMS_Domain.Events.SPIComplianceStatus.AtRisk,
+                requiresRegulatoryReporting: newStatus == SMS_Domain.Enums.SPIComplianceStatus.NonCompliant || newStatus == SMS_Domain.Enums.SPIComplianceStatus.AtRisk,
                 regulatoryBody: "FAA");
 
             var compliancePublishResult = await eventBus.PublishDomainEventAsync(complianceEvent, cancellationToken);
@@ -894,24 +894,24 @@ internal static class SPIDataPointEventPublisher
         }
     }
 
-    private static SMS_Domain.Events.SPIComplianceStatus ResolveComplianceStatus(decimal? value, SafetyPerformanceIndicator spi)
+    private static SMS_Domain.Enums.SPIComplianceStatus ResolveComplianceStatus(decimal? value, SafetyPerformanceIndicator spi)
     {
         if (!value.HasValue)
         {
-            return SMS_Domain.Events.SPIComplianceStatus.Unknown;
+            return SMS_Domain.Enums.SPIComplianceStatus.Unknown;
         }
 
         if (spi.TargetValue.HasValue && value.Value >= spi.TargetValue.Value)
         {
-            return SMS_Domain.Events.SPIComplianceStatus.Compliant;
+            return SMS_Domain.Enums.SPIComplianceStatus.Compliant;
         }
 
         if (spi.WarningThreshold.HasValue && value.Value >= spi.WarningThreshold.Value)
         {
-            return SMS_Domain.Events.SPIComplianceStatus.AtRisk;
+            return SMS_Domain.Enums.SPIComplianceStatus.AtRisk;
         }
 
-        return SMS_Domain.Events.SPIComplianceStatus.NonCompliant;
+        return SMS_Domain.Enums.SPIComplianceStatus.NonCompliant;
     }
 }
 

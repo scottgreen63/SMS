@@ -37,6 +37,12 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Documentation", "Documentat
 		Documentation\PDXSMS_External_Dependencies_Performance_Deployment_Database_Analysis_V1.txt = Documentation\PDXSMS_External_Dependencies_Performance_Deployment_Database_Analysis_V1.txt
 		Documentation\PDXSMS_Static_Assets_And_Configuration_Analysis_V1.txt = Documentation\PDXSMS_Static_Assets_And_Configuration_Analysis_V1.txt
 		Documentation\PDXSMS_Technical_Architecture_Analysis_Complete_V1.txt = Documentation\PDXSMS_Technical_Architecture_Analysis_Complete_V1.txt
+		Documentation\PDXSMS_V2_Application_C4.dsl = Documentation\PDXSMS_V2_Application_C4.dsl
+		Documentation\PDXSMS_V2_Domain_C4.dsl = Documentation\PDXSMS_V2_Domain_C4.dsl
+		Documentation\PDXSMS_V2_Infrastructure_C4.dsl = Documentation\PDXSMS_V2_Infrastructure_C4.dsl
+		Documentation\PDXSMS_V2_Presentation_C4.dsl = Documentation\PDXSMS_V2_Presentation_C4.dsl
+		Documentation\PDXSMS_V2_Shared_C4.dsl = Documentation\PDXSMS_V2_Shared_C4.dsl
+		Documentation\PDXSMS_V2_Solution_C4.dsl = Documentation\PDXSMS_V2_Solution_C4.dsl
 	EndProjectSection
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnitTests", "UnitTests\UnitTests.csproj", "{6E2561A6-A9A0-8B76-749F-D9DB18D15A3F}"

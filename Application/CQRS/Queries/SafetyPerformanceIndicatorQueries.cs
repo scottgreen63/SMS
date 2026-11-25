@@ -353,7 +353,7 @@ public class GetSPIDataPointsQuery : BaseEventBundle, IRequest<Result<List<SPIDa
     }
 }
 
-public class GetSPIComplianceStatusQuery : BaseEventBundle, IRequest<Result<List<SPIComplianceStatus>>>, IReadQuery
+public class GetSPIComplianceStatusQuery : BaseEventBundle, IRequest<Result<List<SMS_Domain.Entities.SPIComplianceStatus>>>, IReadQuery
 {
     public List<string>? SPIIds { get; set; }
     public DateTime? AsOfDate { get; set; }

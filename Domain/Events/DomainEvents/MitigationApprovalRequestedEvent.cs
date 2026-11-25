@@ -9,6 +9,7 @@
 //-----------------------------------------------------------------------
 
 using SMS_Domain.Entities;
+using SMS_Domain.Enums;
 
 namespace SMS_Domain.Events;
 
@@ -94,16 +95,4 @@ public class MitigationApprovalRequestedEvent : BaseDomainEvent
         RequiresExecutiveApproval = requiresExecutiveApproval;
         EscalationPath = escalationPath ?? "";
     }
-}
-
-/// <summary>
-/// Mitigation priority levels
-/// </summary>
-public enum MitigationPriority
-{
-    Low = 0,
-    Medium = 1,
-    High = 2,
-    Critical = 3,
-    Emergency = 4
 }

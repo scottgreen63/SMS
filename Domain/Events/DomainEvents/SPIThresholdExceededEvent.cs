@@ -10,6 +10,7 @@
 
 using SMS_Domain.Common;
 using SMS_Domain.Entities;
+using SMS_Domain.Enums;
 
 namespace SMS_Domain.Events;
 
@@ -76,15 +77,4 @@ public class SPIThresholdExceededEvent : BaseDomainEvent, IEventSource
         DetectedAt = DateTime.Now;
         
     }
-}
-
-/// <summary>
-/// SPI severity levels for threshold violations
-/// </summary>
-public enum SPISeverityLevel
-{
-    Low = 0,
-    Medium = 1,
-    High = 2,
-    Critical = 3
 }

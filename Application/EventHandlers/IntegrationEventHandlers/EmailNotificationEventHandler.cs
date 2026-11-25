@@ -237,14 +237,15 @@ public class EmailNotificationEventHandler : BaseIntegrationEventHandler<EmailNo
         content.AppendLine($"Message-ID: <{emailEvent.EventId}@sms.pdxairport.com>");
 
         // Priority header
-        var priority = emailEvent.Priority switch
+        var priority = "3 (Normal)";
+        if (emailEvent.Priority == EmailPriority.Low)
         {
-            EmailPriority.Low => "5 (Lowest)",
-            EmailPriority.Normal => "3 (Normal)", 
-            EmailPriority.High => "1 (Highest)",
-            EmailPriority.Urgent => "1 (Highest)",
-            _ => "3 (Normal)"
-        };
+            priority = "5 (Lowest)";
+        }
+        else if (emailEvent.Priority == EmailPriority.High || emailEvent.Priority == EmailPriority.Urgent)
+        {
+            priority = "1 (Highest)";
+        }
         content.AppendLine($"X-Priority: {priority}");
 
         // SMS-specific headers for tracking

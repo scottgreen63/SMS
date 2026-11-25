@@ -142,14 +142,22 @@ public sealed class QueuedEvent : BaseEntity
     {
         if (integrationEvent is EmailNotificationEvent emailEvent)
         {
-            return emailEvent.Priority switch
+            if (emailEvent.Priority == EmailPriority.Urgent)
             {
-                EmailPriority.Urgent => EventPriority.Critical,
-                EmailPriority.High => EventPriority.High,
-                EmailPriority.Normal => EventPriority.Normal,
-                EmailPriority.Low => EventPriority.Low,
-                _ => EventPriority.Normal
-            };
+                return EventPriority.Critical;
+            }
+
+            if (emailEvent.Priority == EmailPriority.High)
+            {
+                return EventPriority.High;
+            }
+
+            if (emailEvent.Priority == EmailPriority.Low)
+            {
+                return EventPriority.Low;
+            }
+
+            return EventPriority.Normal;
         }
 
         return EventPriority.High;

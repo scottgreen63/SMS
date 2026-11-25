@@ -444,10 +444,10 @@ public partial class EventBusQueueManager
                         return;
                     }
 
-                    var emailEvent = System.Text.Json.JsonSerializer.Deserialize<SMS_Domain.Events.EmailNotificationEvent>(queuedEvent.EventData);
+                    var emailEvent = DeserializeEmailPreviewPayload(queuedEvent.EventData);
                     if (emailEvent == null)
                     {
-                        _logger.LogWarning("Cannot execute email queue event {QueueCode}: deserialized EmailNotificationEvent is null.", queueCode);
+                        _logger.LogWarning("Cannot execute email queue event {QueueCode}: deserialized email preview payload is null.", queueCode);
                         await _notificationHelper.ShowErrorAsync("Email Queue Event Invalid: Could not load email details for template selection. Rebuild or cancel this queued email event.", 5000);
                         return;
                     }
@@ -604,7 +604,7 @@ public partial class EventBusQueueManager
         }
     }
 
-    private static void AppendEmailPreviewDetails(QueuedEvent queuedEvent, EmailNotificationEvent emailEvent, ref string subject, ref string body)
+    private static void AppendEmailPreviewDetails(QueuedEvent queuedEvent, EmailPreviewPayload emailEvent, ref string subject, ref string body)
     {
         if (string.IsNullOrWhiteSpace(queuedEvent.EventData))
         {
@@ -715,18 +715,52 @@ public partial class EventBusQueueManager
         }
     }
 
-    private static bool IsHazardEmail(EmailNotificationEvent emailEvent)
+    private static bool IsHazardEmail(EmailPreviewPayload emailEvent)
     {
         return string.Equals(emailEvent.RelatedEntityType, "Hazard", StringComparison.OrdinalIgnoreCase)
                || string.Equals(emailEvent.WorkflowType, "HazardNotification", StringComparison.OrdinalIgnoreCase)
                || (emailEvent.Subject?.Contains("Hazard", StringComparison.OrdinalIgnoreCase) ?? false);
     }
 
-    private static bool IsMitigationEmail(EmailNotificationEvent emailEvent)
+    private static bool IsMitigationEmail(EmailPreviewPayload emailEvent)
     {
         return string.Equals(emailEvent.RelatedEntityType, "Mitigation", StringComparison.OrdinalIgnoreCase)
                || (emailEvent.WorkflowType?.Contains("Mitigation", StringComparison.OrdinalIgnoreCase) ?? false)
                || (emailEvent.Subject?.Contains("Mitigation", StringComparison.OrdinalIgnoreCase) ?? false);
+    }
+
+    private static EmailPreviewPayload? DeserializeEmailPreviewPayload(string eventData)
+    {
+        if (string.IsNullOrWhiteSpace(eventData))
+        {
+            return null;
+        }
+
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<EmailPreviewPayload>(
+                eventData,
+                new System.Text.Json.JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                });
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private sealed class EmailPreviewPayload
+    {
+        public List<string> ToRecipients { get; set; } = new();
+        public List<string> CcRecipients { get; set; } = new();
+        public List<string> BccRecipients { get; set; } = new();
+        public string Subject { get; set; } = string.Empty;
+        public string Body { get; set; } = string.Empty;
+        public bool IsHtmlContent { get; set; }
+        public string? RelatedEntityType { get; set; }
+        public string? WorkflowType { get; set; }
     }
 
     private static string FirstString(System.Text.Json.JsonElement root, params string[] names)
