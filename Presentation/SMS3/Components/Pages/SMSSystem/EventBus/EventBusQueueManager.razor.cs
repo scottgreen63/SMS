@@ -9,6 +9,7 @@
 
 using SMS_Domain.Events;
 
+using SMS3.Configuration;
 using SMS3.Components.Shared.UIHelpers;
 
 using System.Text;
@@ -111,7 +112,12 @@ public partial class EventBusQueueManager
 
         if (!string.IsNullOrWhiteSpace(hazardTitle))
         {
-            suffixParts.Add(hazardTitle.Trim());
+            var normalizedHazardTitle = hazardTitle.Trim();
+            if (!IsPriorityDisplayToken(normalizedHazardTitle)
+                && !IsSuppressedEmailDisplayToken(normalizedHazardTitle))
+            {
+                suffixParts.Add(normalizedHazardTitle);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(emailType))
@@ -179,7 +185,7 @@ public partial class EventBusQueueManager
                 var configuredName = _configuration.GetValue<string>($"NotificationEvents:{notificationType}:Name");
                 if (!string.IsNullOrWhiteSpace(configuredName))
                 {
-                    return configuredName.Trim();
+                    return StripPriorityPrefix(configuredName.Trim());
                 }
             }
 
@@ -196,12 +202,64 @@ public partial class EventBusQueueManager
                 label = label[..colonIndex].Trim();
             }
 
-            return label;
+            return StripPriorityPrefix(label);
         }
         catch
         {
             return string.Empty;
         }
+    }
+
+    private static bool IsPriorityDisplayToken(string value)
+    {
+        return value.Equals("Urgent", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("Critical", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("High", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("Medium", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("Normal", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("Low", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsSuppressedEmailDisplayToken(string value)
+    {
+        return value.Equals(SystemConstants.FlyPdxApiSource, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string StripPriorityPrefix(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = value.Trim();
+        var priorityPrefixes = new[]
+        {
+            "Urgent - ",
+            "Critical - ",
+            "High - ",
+            "Medium - ",
+            "Normal - ",
+            "Low - ",
+            "Urgent: ",
+            "Critical: ",
+            "High: ",
+            "Medium: ",
+            "Normal: ",
+            "Low: "
+        };
+
+        foreach (var prefix in priorityPrefixes)
+        {
+            if (!trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            return trimmed[prefix.Length..].Trim();
+        }
+
+        return IsPriorityDisplayToken(trimmed) ? string.Empty : trimmed;
     }
 
     private string GetEmailChannelDisplayName()

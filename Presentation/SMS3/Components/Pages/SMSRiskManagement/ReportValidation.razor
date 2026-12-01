@@ -70,7 +70,7 @@ else
                                 </RadzenRow>
                                 <RadzenRow Gap="1rem">
                                     <RadzenColumn Size="12" SizeLG="12">
-                                        <div style="margin: 0; padding: 0.5rem; background: white; border-radius: 4px; border: 1px solid var(--rz-border-color); min-height: 100px; line-height: 1.6;">
+                                        <div style="margin: 0; padding: 0.5rem; background: white; border-radius: 4px; border: 1px solid; min-height: 100px; line-height: 1.6;">
                                             @((MarkupString)(_reportHazard?.Description ?? "Initial Hazard Description Not Available"))
                                         </div>
                                     </RadzenColumn>
@@ -166,13 +166,14 @@ else
                                 <RadzenFieldset Text="Assessment Assignment" Style="margin-top: 1rem;">
                                     <RadzenRow Gap="1rem">
                                         <RadzenColumn Size="12" SizeMD="6">
-                                            <RadzenFormField Text="Assigned Assessor" Variant="Variant.Outlined">
+                                            <RadzenFormField Text="Assigned Assessor" Variant="Variant.Outlined" class="@(IsLeadAssessorInvalid ? "validation-error-field" : string.Empty)">
                                                 <RadzenDropDown @bind-Value="@_leadAssessor"
                                                                 Data="@LeadAssessorOptions"
                                                                 TextProperty="Text"
                                                                 ValueProperty="Value"
                                                                 Placeholder=""
                                                                 AllowClear="true"
+                                                                class="@(IsLeadAssessorInvalid ? "default-validation-dropdown" : string.Empty)"
                                                                 Style="width: 100%; min-width: 100%;" />
                                             </RadzenFormField>
                                         </RadzenColumn>
@@ -184,13 +185,14 @@ else
                                 <RadzenFieldset Text="Investigator Assignment" Style="margin-top: 1rem;">
                                     <RadzenRow Gap="1rem">
                                         <RadzenColumn Size="12" SizeMD="6">
-                                            <RadzenFormField Text="Assigned Investigator" Variant="Variant.Outlined">
+                                            <RadzenFormField Text="Assigned Investigator" Variant="Variant.Outlined" class="@(IsLeadInvestigatorInvalid ? "validation-error-field" : string.Empty)">
                                                 <RadzenDropDown @bind-Value="@_leadInvestigator"
                                                                 Data="@LeadInvestigatorOptions"
                                                                 TextProperty="Text"
                                                                 ValueProperty="Value"
                                                                 Placeholder=""
                                                                 AllowClear="true"
+                                                                class="@(IsLeadInvestigatorInvalid ? "default-validation-dropdown" : string.Empty)"
                                                                 Style="width: 100%; min-width: 100%;" />
                                             </RadzenFormField>
                                         </RadzenColumn>
@@ -206,17 +208,22 @@ else
                                     @if (_selectedValidationDecision == ValidationDecision.SmsRisk && !this._riskRegistryOnly)
                                     {
                                         <RadzenButton Text="Proceed to Risk Assessment" Icon="arrow_forward" ButtonStyle="ButtonStyle.Success"
-                                                      Click="@HandleSubmit" Disabled="@_isProcessing" />
+                                                      Click="@HandleSubmit" Disabled="@IsSubmitDisabled" />
                                     }
                                     else if (_selectedValidationDecision == ValidationDecision.SmsRisk && this._riskRegistryOnly)
                                     {
                                         <RadzenButton Text="Proceed to Risk Assessment" Icon="arrow_forward" ButtonStyle="ButtonStyle.Success"
-                                                      Click="@HandleSubmit" Disabled="@_isProcessing" />
+                                                      Click="@HandleSubmit" Disabled="@IsSubmitDisabled" />
+                                    }
+                                    else if (_selectedValidationDecision == ValidationDecision.NeedsInvestigation )
+                                    {
+                                        <RadzenButton Text="Proceed to Investigation" Icon="arrow_forward" ButtonStyle="ButtonStyle.Success"
+                                                      Click="@HandleSubmit" Disabled="@IsSubmitDisabled" />
                                     }
                                     else if (_selectedValidationDecision != null)
                                     {
                                         <RadzenButton Text="Submit Validation" Icon="check" ButtonStyle="ButtonStyle.Primary"
-                                                      Click="@HandleSubmit" Disabled="@_isProcessing" />
+                                                      Click="@HandleSubmit" Disabled="@IsSubmitDisabled" />
                                     }
 
                                     @if (_isProcessing)
@@ -267,6 +274,17 @@ else
     .default-validation-textarea {
         border: 2px solid #dc3545 !important;
         background-color: #fff5f5 !important;
+        box-shadow: 0 0 0 0.2rem rgba(220, 53, 69, 0.25) !important;
+    }
+
+    .default-validation-dropdown {
+        border: 2px solid #dc3545 !important;
+        background-color: #fff5f5 !important;
+        box-shadow: 0 0 0 0.2rem rgba(220, 53, 69, 0.25) !important;
+    }
+
+    .validation-error-field .rz-dropdown {
+        border-color: #dc3545 !important;
         box-shadow: 0 0 0 0.2rem rgba(220, 53, 69, 0.25) !important;
     }
 

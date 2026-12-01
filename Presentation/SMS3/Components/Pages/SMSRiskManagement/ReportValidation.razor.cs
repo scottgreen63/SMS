@@ -52,6 +52,15 @@ public partial class ReportValidation : ComponentBase
     // Display Properties
     private bool _isLoading = true;
     private bool _isRiskRegistryCheckboxDisabled => _selectedValidationDecision != ValidationDecision.SmsRisk;
+    private bool IsLeadAssessorRequired => _selectedValidationDecision == ValidationDecision.SmsRisk;
+    private bool IsLeadInvestigatorRequired => _selectedValidationDecision == ValidationDecision.NeedsInvestigation;
+    private bool IsLeadAssessorInvalid => IsLeadAssessorRequired && string.IsNullOrWhiteSpace(_leadAssessor);
+    private bool IsLeadInvestigatorInvalid => IsLeadInvestigatorRequired && string.IsNullOrWhiteSpace(_leadInvestigator);
+    private bool IsSubmitDisabled =>
+        _isProcessing ||
+        _selectedValidationDecision is null ||
+        IsLeadAssessorInvalid ||
+        IsLeadInvestigatorInvalid;
     private Report? _reportDetails { get; set; } = default!;
     private Hazard? _reportHazard { get; set; } = default!;
 
@@ -379,6 +388,18 @@ public partial class ReportValidation : ComponentBase
                 return;
             }
 
+            if (IsLeadAssessorInvalid)
+            {
+                await _notificationHelper.ShowErrorAsync("Please select an assigned assessor before proceeding.");
+                return;
+            }
+
+            if (IsLeadInvestigatorInvalid)
+            {
+                await _notificationHelper.ShowErrorAsync("Please select an assigned investigator before submitting.");
+                return;
+            }
+
             // Create validation record first
             await CreateValidationRecord();
 
@@ -637,9 +658,32 @@ public partial class ReportValidation : ComponentBase
 
             if (existingInvestigation is not null)
             {
+                existingInvestigation.Status = InvestigationStatus.InvestigatorAssigned;
+                existingInvestigation.AssignedInvestigatorId = _leadInvestigator;
+                existingInvestigation.UpdatedBy = _currentUserService?.UserCode;
+                existingInvestigation.UpdatedDate = DateTime.Now;
+
+                var updateExistingInvestigationCommand = new UpdateInvestigationCommand(existingInvestigation);
+                var updateExistingInvestigationResult = await _mediator.SendAsync(updateExistingInvestigationCommand, CancellationToken.None);
+                if (!updateExistingInvestigationResult.IsSuccess)
+                {
+                    throw new Exception($"Failed to update existing investigation: {updateExistingInvestigationResult.Error?.Message ?? DomainErrors.InvestigationError.UpdateFailed.Message}");
+                }
+
+                var updatedInvestigation = updateExistingInvestigationResult.Value ?? existingInvestigation;
+
+                var emailQueued = await QueueInvestigationCreatedEmailAsync(updatedInvestigation, isExistingInvestigation: true);
+
                 // Navigate to existing investigation
-                await _notificationHelper.ShowSuccessAsync($"Loading existing investigation {existingInvestigation.Code}");
-                var navigationUrl = $"/SMSRiskManagement/Investigations/{existingInvestigation.Code}/{_reportHazard.Code}";
+                if (emailQueued)
+                {
+                    await _notificationHelper.ShowSuccessAsync($"Loading existing investigation {updatedInvestigation.Code}. Notification email queued.");
+                }
+                else
+                {
+                    await _notificationHelper.ShowSuccessAsync($"Loading existing investigation {updatedInvestigation.Code}");
+                }
+                var navigationUrl = $"/SMSRiskManagement/Investigations/{updatedInvestigation.Code}/{_reportHazard.Code}";
                 _logger.LogInformation("Navigating to existing investigation: {Url}", navigationUrl);
                 bool flowControl = await UpdateReportStatus(ReportId, ReportStatus.UnderInvestigation);
                 if (!flowControl)
@@ -670,7 +714,7 @@ public partial class ReportValidation : ComponentBase
                 if (createResult.IsSuccess)
                 {
                     var newInvestigation = createResult.Value;
-                    var emailQueued = await QueueInvestigationCreatedEmailAsync(newInvestigation);
+                    var emailQueued = await QueueInvestigationCreatedEmailAsync(newInvestigation, isExistingInvestigation: false);
                     if (emailQueued)
                     {
                         await _notificationHelper.ShowSuccessAsync($"Investigation {newInvestigation.Code} created and notification email queued.");
@@ -704,7 +748,7 @@ public partial class ReportValidation : ComponentBase
         }
     }
 
-    private async Task<bool> QueueInvestigationCreatedEmailAsync(Investigation investigation)
+    private async Task<bool> QueueInvestigationCreatedEmailAsync(Investigation investigation, bool isExistingInvestigation = false)
     {
         try
         {
@@ -722,8 +766,11 @@ public partial class ReportValidation : ComponentBase
                 return false;
             }
 
-            var subject = $"SMS Investigation Created - {investigation.Code} / {(_reportHazard?.Code ?? string.Empty)}";
-            var body = BuildInvestigationCreatedEmailHtml(investigation);
+            var subjectPrefix = isExistingInvestigation
+                ? "SMS Investigation Selected"
+                : "SMS Investigation Created";
+            var subject = $"{subjectPrefix} - {investigation.Code} / {(_reportHazard?.Code ?? string.Empty)}";
+            var body = BuildInvestigationCreatedEmailHtml(investigation, isExistingInvestigation);
 
             var emailEvent = new EmailNotificationEvent(
                 toRecipients: recipientTokens,
@@ -740,11 +787,13 @@ public partial class ReportValidation : ComponentBase
                     { "ReportCode", ReportId ?? string.Empty },
                     { "HazardCode", _reportHazard?.Code ?? string.Empty },
                     { "InvestigationCode", investigation.Code },
+                    { "IsExistingInvestigation", isExistingInvestigation },
                     { "ValidationDecision", _selectedValidationDecision?.Value ?? string.Empty },
                     { "LeadInvestigatorUserCode", _leadInvestigator ?? string.Empty }
                 });
 
-            var publishResult = await _eventBus.PublishIntegrationEventAsync(emailEvent, EventExecutionMode.Manual, CancellationToken.None);
+            var executionMode = ResolveInvestigationNotificationExecutionMode();
+            var publishResult = await _eventBus.PublishIntegrationEventAsync(emailEvent, executionMode, CancellationToken.None);
             if (publishResult.IsFailure)
             {
                 _logger.LogWarning(
@@ -763,6 +812,22 @@ public partial class ReportValidation : ComponentBase
             await _notificationHelper.ShowWarningAsync("Investigation created, but an error occurred while queueing the notification email.");
             return false;
         }
+    }
+
+    private EventExecutionMode ResolveInvestigationNotificationExecutionMode()
+    {
+        var configuredMode = _configuration.GetValue<string>("NotificationEvents:InvestigationCreatedFromValidation:Channels:Email:ExecutionMode");
+
+        if (Enum.TryParse<EventExecutionMode>(configuredMode, ignoreCase: true, out var executionMode))
+        {
+            return executionMode;
+        }
+
+        _logger.LogWarning(
+            "Invalid or missing execution mode for InvestigationCreatedFromValidation email notification: {ConfiguredMode}. Defaulting to Manual.",
+            configuredMode ?? "(null)");
+
+        return EventExecutionMode.Manual;
     }
 
     private List<string> BuildInvestigationNotificationRecipientTokens()
@@ -794,7 +859,7 @@ public partial class ReportValidation : ComponentBase
             .ToList();
     }
 
-    private string BuildInvestigationCreatedEmailHtml(Investigation investigation)
+    private string BuildInvestigationCreatedEmailHtml(Investigation investigation, bool isExistingInvestigation = false)
     {
         var investigatorDisplay = AvailableInvestigators
             .FirstOrDefault(x => string.Equals(x.Code, _leadInvestigator, StringComparison.OrdinalIgnoreCase))
@@ -802,11 +867,16 @@ public partial class ReportValidation : ComponentBase
 
         var assignedInvestigatorText = string.IsNullOrWhiteSpace(investigatorDisplay)
             ? (_leadInvestigator ?? string.Empty)
-            : $"{investigatorDisplay} ({_leadInvestigator})";
+            : $"{investigatorDisplay}";
+
+        var title = isExistingInvestigation ? "Investigation Re-Selected" : "Investigation Created";
+        var introHtml = isExistingInvestigation
+            ? $"An SMS Investigation has been re-selected and assigned to {investigatorDisplay}"
+            : $"An SMS Investigation has been created and assigned to {investigatorDisplay}";
 
         return SMSEmailTemplateBuilder.BuildStandardEmail(
-            title: "Investigation Created",
-            introHtml: "An investigation has been created from a Report Validation decision requiring investigation.",
+            title: title,
+            introHtml: introHtml,
             summaryFields:
             [
                 new SMSEmailField { Label = "Report ID", Value = ReportId ?? string.Empty },
@@ -822,22 +892,14 @@ public partial class ReportValidation : ComponentBase
                     Fields =
                     [
                         new SMSEmailField { Label = "Decision", Value = _selectedValidationDecision?.Name ?? string.Empty },
-                        new SMSEmailField { Label = "Submitted By", Value = _currentUserService?.UserCode ?? string.Empty },
+                        new SMSEmailField { Label = "Submitted By", Value = _currentUserService?.UserDisplayName ?? string.Empty },
                         new SMSEmailField { Label = "Submitted On", Value = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") },
-                        new SMSEmailField { Label = "Validation Comments", Value = _validationComments ?? string.Empty, IsFullWidth = true }
+                        new SMSEmailField { Label = "Comments", Value = _validationComments ?? string.Empty, IsFullWidth = true }
                     ]
                 },
-                new SMSEmailSection
-                {
-                    Title = "Investigation Details",
-                    Fields =
-                    [
-                        new SMSEmailField { Label = "Objectives", Value = investigation.InvestigationObjectives ?? string.Empty, IsFullWidth = true },
-                        new SMSEmailField { Label = "Notes", Value = investigation.InvestigationNotes ?? string.Empty, IsFullWidth = true }
-                    ]
-                }
+                
             ],
-            footerHtml: "This email was queued from Report Validation and requires manual execution from EventBus settings.");
+            footerHtml: "This email was sent from SMS Notification Management");
     }
 
     private async Task HandleNotSmsRisk()

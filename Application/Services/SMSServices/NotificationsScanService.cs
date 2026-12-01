@@ -130,7 +130,7 @@ public sealed class NotificationsScanService : INotificationsScanService
         }
 
         var pendingEscalations = pendingEventsResult.Value
-            .Where(qe => IsPendingReportStatusEscalation(qe.EventData, normalizedReportCode))
+            .Where(qe => IsPendingReportStatusEscalation(qe, normalizedReportCode))
             .ToList();
 
         if (pendingEscalations.Count == 0)
@@ -331,9 +331,40 @@ public sealed class NotificationsScanService : INotificationsScanService
             }
 
             var reportCode = report.Code.Trim();
-            var alreadyPending = pendingEvents.Any(qe => IsPendingReportStatusEscalation(qe.EventData, reportCode));
-            if (alreadyPending)
+
+            var pendingEscalationsForReport = pendingEvents
+                .Where(qe => IsPendingReportStatusEscalation(qe, reportCode))
+                .OrderBy(qe => qe.QueuedAt)
+                .ToList();
+
+            if (pendingEscalationsForReport.Count > 0)
             {
+                if (pendingEscalationsForReport.Count > 1)
+                {
+                    foreach (var duplicateEscalation in pendingEscalationsForReport.Skip(1))
+                    {
+                        var cancelDuplicateResult = await _eventQueueService
+                            .CancelQueuedEventAsync(duplicateEscalation.QueueCode, "ReportStatusEscalationDedupe")
+                            .ConfigureAwait(false);
+
+                        if (cancelDuplicateResult.IsSuccess)
+                        {
+                            pendingEvents.RemoveAll(q => string.Equals(q.QueueCode, duplicateEscalation.QueueCode, StringComparison.OrdinalIgnoreCase));
+                            _logger.LogApplicationInformation(
+                                "Cancelled duplicate pending report status escalation notification {QueueCode} for report {ReportCode}.",
+                                duplicateEscalation.QueueCode,
+                                reportCode);
+                        }
+                        else
+                        {
+                            _logger.LogApplicationWarning(
+                                "Failed to cancel duplicate pending report status escalation notification {QueueCode} for report {ReportCode}.",
+                                duplicateEscalation.QueueCode,
+                                reportCode);
+                        }
+                    }
+                }
+
                 continue;
             }
 
@@ -484,10 +515,30 @@ public sealed class NotificationsScanService : INotificationsScanService
         => string.Equals(status, ReportStatus.NeedsValidation.Value, StringComparison.OrdinalIgnoreCase)
            || string.Equals(status, ReportStatus.NeedsValidation.Name, StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsPendingReportStatusEscalation(QueuedEvent queuedEvent, string reportCode)
+    {
+        if (queuedEvent is null)
+        {
+            return false;
+        }
+
+        if (queuedEvent.EventCategory != EventCategory.IntegrationEvent)
+        {
+            return false;
+        }
+
+        return IsPendingReportStatusEscalation(queuedEvent.EventData, reportCode)
+            || string.Equals(queuedEvent.ReportId?.Trim(), reportCode, StringComparison.OrdinalIgnoreCase)
+                && queuedEvent.EventType.Equals(SMS_Domain.Enums.EventType.EmailNotification.Value, StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(queuedEvent.EventData)
+                && queuedEvent.EventData.Contains("SMS Hazard Report Inaction", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsPendingReportStatusEscalation(string? eventData, string reportCode)
         => !string.IsNullOrWhiteSpace(eventData)
-           && eventData.Contains("HazardSubmissionStatusEscalation", StringComparison.OrdinalIgnoreCase)
-           && eventData.Contains(reportCode, StringComparison.OrdinalIgnoreCase);
+           && eventData.Contains(reportCode, StringComparison.OrdinalIgnoreCase)
+           && (eventData.Contains("HazardSubmissionStatusEscalation", StringComparison.OrdinalIgnoreCase)
+               || eventData.Contains("SMS Hazard Report Inaction", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsPendingReportNotification(QueuedEvent queuedEvent, string reportCode)
     {

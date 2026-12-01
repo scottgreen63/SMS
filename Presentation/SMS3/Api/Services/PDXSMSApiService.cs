@@ -8,27 +8,17 @@
 // </copyright>
 //-----------------------------------------------------------------------
 
-using Microsoft.IdentityModel.Tokens;
-using System.Net;
-using System.Net.Http.Headers;
-
-using SMS_Application.Interfaces;
-using SMS_Application.Commands;
+using SMS_Application.Common;
 using SMS_Application.Services;
 
-using SMS_Domain.Entities;
-using SMS_Domain.Enums;
 using SMS_Domain.Events;
-using SMS_Domain.ValueObjects;
-using SMS_Application.Queries;
-using SMS_Application.Common;
-
-using SMS_Shared.Common;
 
 using SMS3.Api.Models;
-using SMS3.Api.Services;
 using SMS3.Configuration;
 using SMS3.Hubs.Contracts;
+
+using System.Net;
+using System.Net.Http.Headers;
 
 
 namespace SMS3.Api.Services
@@ -38,6 +28,16 @@ namespace SMS3.Api.Services
     /// </summary>
     public class PDXSMSApiService : IPDXSMSApiService
     {
+        private static readonly Regex[] DisallowedScriptPatterns =
+        [
+            new Regex(@"<\s*script[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled),
+            new Regex(@"javascript\s*:", RegexOptions.IgnoreCase | RegexOptions.Compiled),
+            new Regex(@"on\w+\s*=", RegexOptions.IgnoreCase | RegexOptions.Compiled),
+            new Regex(@"<\s*iframe[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled),
+            new Regex(@"<\s*object[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled),
+            new Regex(@"<\s*embed[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled)
+        ];
+
         private readonly IBaseMediator _mediator;
         private readonly IBaseEventBus _eventBus;
         private readonly ILiveUpdatesPublisher _liveUpdatesPublisher;
@@ -163,7 +163,7 @@ namespace SMS3.Api.Services
                     SubmittingDepartmentJobFunction = report?.SubmittingDepartmentJobFunction ?? string.Empty,
                     HazardCategory = hazardCategoryValue,
                     HazardType = hazardTypeValue,
-                    HazardDescription = hazard?.Description ?? string.Empty,
+                    HazardDescription = StripHtmlForApiResponse(hazard?.Description),
                     ReportDescription = report?.Description ?? string.Empty,
                     ReportStatus = reportStatusDisplay,
                     ReportUpdatedDate = report?.UpdatedDate,
@@ -220,6 +220,43 @@ namespace SMS3.Api.Services
             return ReportStatus.TryFromValue(statusValue, out var status)
                 ? status?.Description ?? statusValue
                 : statusValue;
+        }
+
+        private static string StripHtmlForApiResponse(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return string.Empty;
+            }
+
+            var withSpacing = Regex.Replace(
+                text,
+                "<\\s*(br|/p|/div|/li|/tr|/h[1-6])\\b[^>]*>",
+                " ",
+                RegexOptions.IgnoreCase);
+
+            var noTags = Regex.Replace(withSpacing, "<[^>]+>", " ");
+            var decoded = WebUtility.HtmlDecode(noTags);
+            return Regex.Replace(decoded, "\\s+", " ").Trim();
+        }
+
+        private static void ValidateApiTextInputForScriptInjection(List<string> validationErrors, string fieldName, string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return;
+            }
+
+            foreach (var pattern in DisallowedScriptPatterns)
+            {
+                if (!pattern.IsMatch(value))
+                {
+                    continue;
+                }
+
+                validationErrors.Add($"{fieldName} contains disallowed script content");
+                return;
+            }
         }
 
         private static string ResolveHazardStatusDescription(string? hazardStatusValue, string? reportStatusValue)
@@ -289,6 +326,15 @@ namespace SMS3.Api.Services
 
                 if (request.HazardDescription?.Length > 10000)
                     validationErrors.Add("description cannot exceed 10000 characters");
+
+                ValidateApiTextInputForScriptInjection(validationErrors, "description", request.HazardDescription);
+                ValidateApiTextInputForScriptInjection(validationErrors, "location", request.LocationDescription);
+                ValidateApiTextInputForScriptInjection(validationErrors, "reportContactName", request.ReportContactName);
+                ValidateApiTextInputForScriptInjection(validationErrors, "reportContactCell", request.ReportContactCell);
+                ValidateApiTextInputForScriptInjection(validationErrors, "reportContactEmail", request.ReportContactEmail);
+                ValidateApiTextInputForScriptInjection(validationErrors, "reportContactCompany", request.ReportContactCompany);
+                ValidateApiTextInputForScriptInjection(validationErrors, "reportSubmittingDepartment", request.ReportSubmittingDepartment);
+                ValidateApiTextInputForScriptInjection(validationErrors, "reportSubmittingDepartmentJobFunction", request.ReportSubmittingDepartmentJobFunction);
 
                 if (validationErrors.Any())
                 {

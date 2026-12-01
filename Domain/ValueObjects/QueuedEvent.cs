@@ -140,27 +140,8 @@ public sealed class QueuedEvent : BaseEntity
 
     private static EventPriority MapIntegrationPriority(IBaseIntegrationEvent integrationEvent)
     {
-        if (integrationEvent is EmailNotificationEvent emailEvent)
-        {
-            if (emailEvent.Priority == EmailPriority.Urgent)
-            {
-                return EventPriority.Critical;
-            }
-
-            if (emailEvent.Priority == EmailPriority.High)
-            {
-                return EventPriority.High;
-            }
-
-            if (emailEvent.Priority == EmailPriority.Low)
-            {
-                return EventPriority.Low;
-            }
-
-            return EventPriority.Normal;
-        }
-
-        return EventPriority.High;
+        _ = integrationEvent;
+        return EventPriority.Normal;
     }
 
     /// <summary>
