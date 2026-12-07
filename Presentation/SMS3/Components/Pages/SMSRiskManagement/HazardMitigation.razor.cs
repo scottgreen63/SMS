@@ -1,7 +1,11 @@
 
 using SMS3.Components.Shared.UIHelpers;
+using SMS3.Components.Shared;
 using SMS3.Configuration.Extensions;
+using SMS_Domain.Errors;
+using SMS3.Hubs.Contracts;
 using SMS_Domain.Events;
+using SMS_Domain.ValueObjects;
 
 namespace SMS3.Components.Pages.SMSRiskManagement;
 
@@ -9,7 +13,7 @@ namespace SMS3.Components.Pages.SMSRiskManagement;
 /// Code-behind for HazardMitigation creation/editing page
 /// Handles comprehensive mitigation creation and update for SMS compliance
 /// </summary>
-public partial class HazardMitigation : ComponentBase
+public partial class HazardMitigation : ComponentBase, IDisposable
 {
     #region Injected Services
     [Inject] private IBaseMediator _mediator { get; set; } = default!;
@@ -17,6 +21,8 @@ public partial class HazardMitigation : ComponentBase
     [Inject] private INotificationHelper _notificationHelper { get; set; } = default!;
     [Inject] private IBaseEventBus _eventBus { get; set; } = default!;
     [Inject] private ILogger<HazardMitigation> _logger { get; set; } = default!;
+    [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
+    [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
 
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
 
@@ -71,6 +77,12 @@ public partial class HazardMitigation : ComponentBase
     protected override async Task OnInitializedAsync()
     {
         await LoadDataAsync();
+    }
+
+    public void Dispose()
+    {
+        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
+        _ = InvokeAsync(() => ReleaseOwnedReportLockIfAnyAsync("NavigationAway"));
     }
     #endregion
 
@@ -240,6 +252,7 @@ public partial class HazardMitigation : ComponentBase
             await _notificationHelper.ShowSuccessAsync($"Hazard mitigation {CurrentMitigation.Code} created successfully!");
             _logger.LogInformation("Created hazard mitigation: {Code} by user: {UserId}",
                 CurrentMitigation.Code, GetCurrentUserId());
+            await ReleaseOwnedReportLockIfAnyAsync("CreateCompleted");
             _navigation.NavigateToSecure("/SMSListings/Mitigations");
         }
         else
@@ -265,6 +278,7 @@ public partial class HazardMitigation : ComponentBase
             await _notificationHelper.ShowSuccessAsync($"Hazard mitigation {CurrentMitigation.Code} updated successfully!");
             _logger.LogInformation("Updated hazard mitigation: {Code} by user: {UserId}",
                 CurrentMitigation.Code, GetCurrentUserId());
+            await ReleaseOwnedReportLockIfAnyAsync("UpdateCompleted");
             _navigation.NavigateToSecure("/SMSListings/Mitigations");
         }
         else
@@ -277,6 +291,7 @@ public partial class HazardMitigation : ComponentBase
 
     private async Task CancelAndReturn()
     {
+        await ReleaseOwnedReportLockIfAnyAsync("Cancel");
         _navigation.NavigateToSecure("/SMSListings/Mitigations");
     }
     #endregion
@@ -295,6 +310,21 @@ public partial class HazardMitigation : ComponentBase
             await _notificationHelper.ShowErrorAsync("Description is required");
             return false;
         }
+
+        if (string.IsNullOrWhiteSpace(CurrentMitigation.AssignedTo))
+        {
+            await _notificationHelper.ShowErrorAsync(DomainErrors.MitigationError.AssignedToRequired.Message);
+            return false;
+        }
+
+        var assigneeEmailResult = Email.Create(CurrentMitigation.AssignedTo);
+        if (assigneeEmailResult.IsFailure)
+        {
+            await _notificationHelper.ShowErrorAsync(DomainErrors.MitigationError.AssignedToInvalidEmail.Message);
+            return false;
+        }
+
+        CurrentMitigation.AssignedTo = assigneeEmailResult.Value.Value;
 
         return true;
     }
@@ -342,6 +372,71 @@ public partial class HazardMitigation : ComponentBase
     protected string GetCurrentUserId()
     {
         return _currentUserService.UserCode;
+    }
+
+    private string BuildCurrentSessionKey()
+    {
+        return $"hazard-mitigation:{_currentUserService?.UserCode}:{GetHashCode()}";
+    }
+
+    private static string? ResolveReportCodeForLock(Mitigation? mitigation, Hazard? hazard)
+    {
+        if (!string.IsNullOrWhiteSpace(mitigation?.ReportCode))
+        {
+            return mitigation.ReportCode;
+        }
+
+        if (!string.IsNullOrWhiteSpace(hazard?.ReportCode))
+        {
+            return hazard.ReportCode;
+        }
+
+        return null;
+    }
+
+    private async Task ReleaseOwnedReportLockIfAnyAsync(string action)
+    {
+        var reportCode = ResolveReportCodeForLock(CurrentMitigation, RelatedHazard);
+        if (string.IsNullOrWhiteSpace(reportCode))
+        {
+            return;
+        }
+
+        var lockKey = LiveUpdateRecordLock.BuildKey(reportCode);
+        var activeLock = RecordLockStateStore.GetActiveLocks()
+            .FirstOrDefault(lockInfo => string.Equals(lockInfo.LockKey, lockKey, StringComparison.OrdinalIgnoreCase));
+
+        if (activeLock is null)
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(activeLock.LockedByUserCode)
+            && !string.Equals(activeLock.LockedByUserCode, _currentUserService?.UserCode, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+            BuildCurrentSessionKey(),
+            lockKey,
+            _currentUserService?.UserCode,
+            PublishReportLockAsync,
+            action);
+    }
+
+    private async Task PublishReportLockAsync(string lockKey, bool isLocked, string action)
+    {
+        await _liveUpdatesPublisher.PublishToApplicationUsersAsync(new LiveUpdateEnvelope
+        {
+            EventName = isLocked ? LiveUpdateEventNames.RecordEditLocked : LiveUpdateEventNames.RecordEditReleased,
+            SourceModule = nameof(HazardMitigation),
+            OccurredOn = DateTime.Now,
+            ActorUserCode = _currentUserService?.UserCode,
+            Message = LiveUpdateRecordLockMessage.Build(lockKey, action, _currentUserService?.UserCode),
+            EntityType = nameof(Mitigation),
+            EntityCode = lockKey
+        });
     }
 
     

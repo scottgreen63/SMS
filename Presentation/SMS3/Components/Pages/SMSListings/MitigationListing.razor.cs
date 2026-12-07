@@ -66,6 +66,7 @@ public partial class MitigationListing : ComponentBase, IEventReceiver, IDisposa
     private readonly HashSet<string> _lockedRecordKeys = new(StringComparer.OrdinalIgnoreCase);
     private string _activeRecordLockKey = string.Empty;
     private string _activeReportCode = string.Empty;
+    private bool _holdRecordLockAcrossNavigation = false;
 
     // For context display
     private Hazard? _contextHazard = null;
@@ -93,8 +94,11 @@ public partial class MitigationListing : ComponentBase, IEventReceiver, IDisposa
     public void Dispose()
     {
         EventBusDispatcher.Unregister(this);
-    _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
-        _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
+        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
+        if (!_holdRecordLockAcrossNavigation)
+        {
+            _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
+        }
     }
 
     public async Task HandleEventAsync(NotificationSeverity severity, string title, string message, int duration)
@@ -196,6 +200,7 @@ public partial class MitigationListing : ComponentBase, IEventReceiver, IDisposa
 
         _activeRecordLockKey = string.Empty;
         _activeReportCode = string.Empty;
+        _holdRecordLockAcrossNavigation = false;
         _lockedRecordKeys.Remove(lockKey);
         await _recordLockLeaseCoordinator.OnLockReleasedAsync(
             BuildCurrentSessionKey(),
@@ -727,6 +732,7 @@ public partial class MitigationListing : ComponentBase, IEventReceiver, IDisposa
         try
         {
             _logger.LogInformation("Editing mitigation: {Code}", mitigation.Code);
+            _holdRecordLockAcrossNavigation = true;
             _navigation.NavigateToSecure($"/SMSRiskManagement/HazardMitigation/Edit/{mitigation.Code}");
             await _notificationHelper.ShowInfoAsync($"Opening mitigation editor for {mitigation.Code}");
         }

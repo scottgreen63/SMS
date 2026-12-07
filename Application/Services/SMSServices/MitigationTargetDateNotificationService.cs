@@ -33,13 +33,6 @@ public sealed class MitigationTargetDateNotificationService : IMitigationTargetD
 
     public async Task<Result<int>> ScanAllMitigationsAsync(string triggeredBy, CancellationToken cancellationToken = default)
     {
-        var recipientGroups = GetRecipientGroups();
-        if (!recipientGroups.Any())
-        {
-            _logger.LogApplicationInformation("Mitigation target-date scan skipped because no recipient groups are configured.");
-            return Result.Success(0);
-        }
-
         var mitigationResult = await _mitigationService.GetAllMitigationsAsync(cancellationToken).ConfigureAwait(false);
         if (mitigationResult.IsFailure || mitigationResult.Value is null)
         {
@@ -92,7 +85,16 @@ public sealed class MitigationTargetDateNotificationService : IMitigationTargetD
                 continue;
             }
 
-            var emailEvent = BuildEmailEvent(mitigation, mitigation.HazardCode ?? string.Empty, recipientGroups, timingState, daysInAdvance, hoursBefore);
+            var recipientEmailResult = ResolveAssignedToRecipient(mitigation);
+            if (recipientEmailResult.IsFailure)
+            {
+                _logger.LogApplicationWarning(
+                    "Mitigation target-date notification skipped for mitigation {MitigationCode} because AssignedTo is missing or invalid.",
+                    mitigationCode);
+                continue;
+            }
+
+            var emailEvent = BuildEmailEvent(mitigation, mitigation.HazardCode ?? string.Empty, recipientEmailResult.Value, timingState, daysInAdvance, hoursBefore);
             var publishResult = await _eventBus.PublishIntegrationEventAsync(emailEvent, EventExecutionMode.Manual, cancellationToken).ConfigureAwait(false);
             if (publishResult.IsSuccess)
             {
@@ -124,10 +126,13 @@ public sealed class MitigationTargetDateNotificationService : IMitigationTargetD
             return Result.Success();
         }
 
-        var recipientGroups = GetRecipientGroups();
-        if (!recipientGroups.Any())
+        var recipientEmailResult = ResolveAssignedToRecipient(mitigation);
+        if (recipientEmailResult.IsFailure)
         {
-            return Result.Success();
+            _logger.LogApplicationWarning(
+                "Mitigation target-date notification cannot be queued for mitigation {MitigationCode} because AssignedTo is missing or invalid.",
+                mitigationCode);
+            return Result.Failure(recipientEmailResult.Error!);
         }
 
         var daysInAdvance = _configuration.GetValue<int?>("NotificationEvents:MitigationTargetDateNotification:Schedule:DaysInAdvance") ?? 14;
@@ -158,7 +163,7 @@ public sealed class MitigationTargetDateNotificationService : IMitigationTargetD
             return Result.Success();
         }
 
-        var emailEvent = BuildEmailEvent(mitigation, reportId, recipientGroups, timingState, daysInAdvance, hoursBefore);
+        var emailEvent = BuildEmailEvent(mitigation, reportId, recipientEmailResult.Value, timingState, daysInAdvance, hoursBefore);
         var publishResult = await _eventBus.PublishIntegrationEventAsync(emailEvent, EventExecutionMode.Manual, cancellationToken).ConfigureAwait(false);
         return publishResult;
     }
@@ -196,20 +201,25 @@ public sealed class MitigationTargetDateNotificationService : IMitigationTargetD
         return Result.Success();
     }
 
-    private List<string> GetRecipientGroups()
-    {
-        return _configuration
-            .GetSection("NotificationEvents:MitigationTargetDateNotification:Recipients:Groups")
-            .Get<string[]>()?
-            .Where(x => !string.IsNullOrWhiteSpace(x))
-            .Select(x => x.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList()
-            ?? new List<string>();
-    }
-
     private static string GetMitigationCode(Mitigation mitigation)
         => (mitigation.Code ?? mitigation.Id.Value ?? string.Empty).Trim();
+
+    private static Result<string> ResolveAssignedToRecipient(Mitigation mitigation)
+    {
+        var recipientRaw = mitigation.AssignedTo?.Trim();
+        if (string.IsNullOrWhiteSpace(recipientRaw))
+        {
+            return Result.Failure<string>(DomainErrors.MitigationError.AssignedToRequired);
+        }
+
+        var recipientEmailResult = Email.Create(recipientRaw);
+        if (recipientEmailResult.IsFailure)
+        {
+            return Result.Failure<string>(DomainErrors.MitigationError.AssignedToInvalidEmail);
+        }
+
+        return Result.Success(recipientEmailResult.Value.Value);
+    }
 
     private static bool IsMutedStatus(string? statusValue)
         => string.Equals(statusValue, MitigationStatus.MitigationImplemented.Value, StringComparison.OrdinalIgnoreCase)
@@ -320,7 +330,7 @@ public sealed class MitigationTargetDateNotificationService : IMitigationTargetD
     private static EmailNotificationEvent BuildEmailEvent(
         Mitigation mitigation,
         string reportId,
-        List<string> recipientGroups,
+        string recipientEmail,
         MitigationTimingState timingState,
         int daysInAdvance,
         int hoursBefore)
@@ -329,7 +339,7 @@ public sealed class MitigationTargetDateNotificationService : IMitigationTargetD
         var alertKey = timingState.ToString().ToUpperInvariant();
 
         return new EmailNotificationEvent(
-            toRecipients: recipientGroups,
+            toRecipients: new List<string> { recipientEmail },
             subject: BuildMitigationTargetDateAlertSubject(mitigationCode, timingState),
             body: BuildMitigationTargetDateNotificationEmailHtml(mitigation, timingState, daysInAdvance, hoursBefore),
             isHtmlContent: true,
@@ -340,7 +350,9 @@ public sealed class MitigationTargetDateNotificationService : IMitigationTargetD
             relatedEntityId: mitigationCode,
             emailMetadata: new Dictionary<string, object>
             {
+                { "AllowDirectToRecipients", true },
                 { "MitigationCode", mitigationCode },
+                { "AssignedTo", recipientEmail },
                 { "HazardCode", mitigation.HazardCode ?? string.Empty },
                 { "TargetDate", mitigation.TargetDate?.ToString("O") ?? string.Empty },
                 { "TimingAlert", alertKey }

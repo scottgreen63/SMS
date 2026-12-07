@@ -50,6 +50,7 @@ public partial class RiskAssessmentListing : ComponentBase, IEventReceiver, IDis
 
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
+    [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
     #endregion
 
     #region Properties
@@ -66,6 +67,7 @@ public partial class RiskAssessmentListing : ComponentBase, IEventReceiver, IDis
     private readonly HashSet<string> _lockedRecordKeys = new(StringComparer.OrdinalIgnoreCase);
     private string _activeRecordLockKey = string.Empty;
     private string _activeReportCode = string.Empty;
+    private bool _holdRecordLockAcrossNavigation = false;
     #endregion
     
     #region Lifecycle Methods
@@ -88,7 +90,11 @@ public partial class RiskAssessmentListing : ComponentBase, IEventReceiver, IDis
     public void Dispose()
     {
         EventBusDispatcher.Unregister(this);
-        _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
+        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
+        if (!_holdRecordLockAcrossNavigation)
+        {
+            _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
+        }
     }
 
     public async Task HandleEventAsync(NotificationSeverity severity, string title, string message, int duration)
@@ -156,7 +162,8 @@ public partial class RiskAssessmentListing : ComponentBase, IEventReceiver, IDis
         }
 
         var lockKey = LiveUpdateRecordLock.BuildKey(reportCode);
-        if (_lockedRecordKeys.Contains(lockKey))
+        var isStoreLocked = RecordLockStateStore.IsLockKeyLocked(lockKey);
+        if (_lockedRecordKeys.Contains(lockKey) || isStoreLocked)
         {
             await _notificationHelper.ShowWarningAsync($"Report {reportCode} and related records are locked by another session.");
             return false;
@@ -165,7 +172,12 @@ public partial class RiskAssessmentListing : ComponentBase, IEventReceiver, IDis
         _activeRecordLockKey = lockKey;
         _activeReportCode = reportCode;
         _lockedRecordKeys.Add(lockKey);
-        await PublishRecordLockAsync(lockKey, true, action);
+        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+            BuildCurrentSessionKey(),
+            lockKey,
+            _currentUserService?.UserCode,
+            PublishRecordLockAsync,
+            action);
         return true;
     }
 
@@ -184,8 +196,14 @@ public partial class RiskAssessmentListing : ComponentBase, IEventReceiver, IDis
 
         _activeRecordLockKey = string.Empty;
         _activeReportCode = string.Empty;
+        _holdRecordLockAcrossNavigation = false;
         _lockedRecordKeys.Remove(lockKey);
-        await PublishRecordLockAsync(lockKey, false, action);
+        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+            BuildCurrentSessionKey(),
+            lockKey,
+            _currentUserService?.UserCode,
+            PublishRecordLockAsync,
+            action);
     }
 
     private async Task PublishRecordLockAsync(string lockKey, bool isLocked, string action)
@@ -196,7 +214,7 @@ public partial class RiskAssessmentListing : ComponentBase, IEventReceiver, IDis
             SourceModule = nameof(RiskAssessmentListing),
             OccurredOn = DateTime.Now,
             ActorUserCode = _currentUserService?.UserCode,
-            Message = LiveUpdateRecordLockMessage.Build(lockKey, action),
+            Message = LiveUpdateRecordLockMessage.Build(lockKey, action, _currentUserService?.UserCode),
             EntityType = nameof(RiskAssessment),
             EntityCode = lockKey
         });
@@ -1043,6 +1061,7 @@ public partial class RiskAssessmentListing : ComponentBase, IEventReceiver, IDis
 
             if (string.IsNullOrEmpty(reportCode))
             {
+                await ReleaseActiveRecordLockAsync("EditMissingReportCode").ConfigureAwait(false);
                 _logger.LogWarning("Could not determine ReportCode for assessment {AssessmentCode}", assessment.Code);
                 await _notificationHelper.ShowErrorAsync("Could not determine report code for this assessment");
                 return;
@@ -1054,11 +1073,13 @@ public partial class RiskAssessmentListing : ComponentBase, IEventReceiver, IDis
             var navigationUrl = $"/SMSRiskManagement/TechnicalAssessment/{reportCode}/{assessment.HazardCode}/{targetStep}?returnTo=risk-assessment-listing";
 
             _logger.LogInformation("Navigating to Technical Assessment: {Url}", navigationUrl);
+            _holdRecordLockAcrossNavigation = true;
             _navigation.NavigateToSecure(navigationUrl);
             await _notificationHelper.ShowInfoAsync($"Opening technical assessment for {assessment.Code}");
         }
         catch (Exception ex)
         {
+            await ReleaseActiveRecordLockAsync("EditNavigationFailed").ConfigureAwait(false);
             _logger.LogError(ex, "Error navigating to Technical Assessment for {AssessmentCode}", assessment.Code);
             await _notificationHelper.ShowErrorAsync("Failed to navigate to Technical Assessment");
         }

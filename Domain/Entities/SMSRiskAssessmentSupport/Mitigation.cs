@@ -73,7 +73,7 @@ public sealed class Mitigation : BaseAuditableEntity
     /// <summary>Department responsible for implementation</summary>
     public string? AssignedDepartment { get; set; }
 
-    /// <summary>Person assigned to implement the mitigation</summary>
+    /// <summary>Email address assigned to implement the mitigation</summary>
     public string? AssignedTo { get; set; }
 
    

@@ -1240,6 +1240,8 @@ private string BuildCurrentSessionKey()
 
     private void RenderReportMitigationCard(RenderTreeBuilder builder, ReportProcessingSummary report)
     {
+        var isReportLocked = IsRecordLocked(report.ReportId);
+
         builder.OpenComponent<RadzenCard>(0);
         builder.AddAttribute(1, "Variant", Variant.Outlined);
         builder.AddAttribute(2, "Class", "mb-3");
@@ -1288,6 +1290,11 @@ private string BuildCurrentSessionKey()
                                     titleBuilder.AddAttribute(7, "Style", "margin: 0;");
                                     titleBuilder.AddAttribute(8, "Text", $"Report {report.ReportId}");
                                     titleBuilder.CloseComponent();
+
+                                    //titleBuilder.OpenComponent<RadzenBadge>(9);
+                                    //titleBuilder.AddAttribute(10, "BadgeStyle", isReportLocked ? BadgeStyle.Warning : BadgeStyle.Success);
+                                    //titleBuilder.AddAttribute(11, "Text", isReportLocked ? "Locked" : "Available");
+                                    //titleBuilder.CloseComponent();
                                 }));
                                 detailsBuilder.CloseComponent();
 
@@ -1364,7 +1371,7 @@ private string BuildCurrentSessionKey()
                                     rightBuilder.AddAttribute(4, "Size", ButtonSize.Medium);
                                     rightBuilder.AddAttribute(5, "Click", EventCallback.Factory.Create<MouseEventArgs>(this,
                                         async (args) => await ShowBulkApprovalConfirmation(report)));
-                                    rightBuilder.AddAttribute(6, "Disabled", IsRecordLocked(report.ReportId) || _isProcessingApproval || GetApprovableMitigationCount(report) == 0);
+                                     rightBuilder.AddAttribute(6, "Disabled", isReportLocked || _isProcessingApproval || GetApprovableMitigationCount(report) == 0);
                                     rightBuilder.CloseComponent(); // ? Close RadzenButton
                             rightBuilder.CloseElement();
                         }
@@ -1543,7 +1550,7 @@ private string BuildCurrentSessionKey()
                     actionBuilder.AddAttribute(13, "ButtonStyle", ButtonStyle.Base);
                     actionBuilder.AddAttribute(14, "Size", ButtonSize.Small);
                     actionBuilder.AddAttribute(15, "Click", EventCallback.Factory.Create<MouseEventArgs>(this,
-                        (args) => ViewMitigationDetails(mitigation)));
+                        async (args) => await ViewMitigationDetails(mitigation, report.ReportId)));
                     actionBuilder.AddAttribute(16, "Disabled", IsRecordLocked(report.ReportId));
                     actionBuilder.CloseComponent(); // ? Close RadzenButton
 
@@ -1574,6 +1581,7 @@ private string BuildCurrentSessionKey()
             }
 
             _logger.LogInformation("Navigating to edit mitigation: {Code}", mitigation.MitigationCode);
+            _holdRecordLockAcrossNavigation = true;
             _navigation.NavigateToSecure($"/SMSRiskManagement/HazardMitigation/Edit/{mitigation.MitigationCode}");
         }
         catch (Exception ex)
@@ -1647,18 +1655,27 @@ private string BuildCurrentSessionKey()
         }
     }
 
-    private void ViewMitigationDetails(MitigationSummary mitigation)
+    private async Task ViewMitigationDetails(MitigationSummary mitigation, string? reportId)
     {
         try
         {
+            if (!await TryAcquireRecordLockAsync(reportId, "MitigationViewStart"))
+            {
+                return;
+            }
+
             _logger.LogInformation("Viewing mitigation details: {Code}", mitigation.MitigationCode);
             // You might want to show a details dialog or navigate to a details page
-            _ = ShowInfoAsyncNotification($"Details for mitigation {mitigation.MitigationCode} - Feature to be implemented");
+            await ShowInfoAsyncNotification($"Details for mitigation {mitigation.MitigationCode} - Feature to be implemented");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error viewing mitigation details for {Code}", mitigation.MitigationCode);
-            _ = ShowErrorAsyncNotification("Error viewing mitigation details");
+            await ShowErrorAsyncNotification("Error viewing mitigation details");
+        }
+        finally
+        {
+            await ReleaseActiveRecordLockAsync("MitigationViewCompleted");
         }
     }
 
@@ -1777,11 +1794,13 @@ private string BuildCurrentSessionKey()
             (templateBuilder =>
             {
                 templateBuilder.OpenComponent<RadzenText>(0);
-            templateBuilder.AddAttribute(1, "style", _basicTextStyle);
+                templateBuilder.AddAttribute(1, "style", _basicTextStyle);
                 templateBuilder.AddAttribute(2, "Text", !string.IsNullOrEmpty(report.ReportStatus) ? report.ReportStatus : "Not Specified");
                 templateBuilder.CloseComponent();
             })));
         builder.CloseComponent();
+
+        //RenderRecordLockStatusColumn(builder);
         
         // Reported By Column (FIXED: Ensure proper data binding)
         //builder.OpenComponent<RadzenDataGridColumn<ReportProcessingSummary>>(60);
@@ -1992,9 +2011,29 @@ private string BuildCurrentSessionKey()
                 templateBuilder.AddAttribute(7, "Class", "description-button");
                 templateBuilder.AddAttribute(8, "Click", EventCallback.Factory.Create<MouseEventArgs>(this,
                     (args) => ShowDescriptionDialog(report)));
+                templateBuilder.AddAttribute(9, "Disabled", IsRecordLocked(report.ReportId));
                 templateBuilder.CloseComponent();
             }
              )));
+        builder.CloseComponent();
+    }
+
+    private void RenderRecordLockStatusColumn(RenderTreeBuilder builder)
+    {
+        builder.OpenComponent<RadzenDataGridColumn<ReportProcessingSummary>>(490);
+        builder.AddAttribute(491, "Title", "Lock");
+        builder.AddAttribute(492, "Width", "95px");
+        builder.AddAttribute(493, "Sortable", false);
+        builder.AddAttribute(494, "Filterable", false);
+        builder.AddAttribute(495, "Template", (RenderFragment<ReportProcessingSummary>)(report =>
+            (templateBuilder =>
+            {
+                var isLocked = IsRecordLocked(report.ReportId);
+                templateBuilder.OpenComponent<RadzenBadge>(0);
+                templateBuilder.AddAttribute(1, "BadgeStyle", isLocked ? BadgeStyle.Warning : BadgeStyle.Success);
+                templateBuilder.AddAttribute(2, "Text", isLocked ? "Locked" : "Available");
+                templateBuilder.CloseComponent();
+            })));
         builder.CloseComponent();
     }
 
@@ -2005,6 +2044,7 @@ private string BuildCurrentSessionKey()
         RenderRiskAssessmentIdColumn(builder);
         RenderHazardTitleColumn(builder);
         RenderHazardDescriptionColumn(builder, false);
+        //RenderRecordLockStatusColumn(builder);
 
         // Validated By Column
         builder.OpenComponent<RadzenDataGridColumn<ReportProcessingSummary>>(24);
@@ -2122,6 +2162,7 @@ private string BuildCurrentSessionKey()
         RenderInvestigationIdColumn(builder);
         RenderHazardTitleColumn(builder);
         RenderHazardDescriptionColumn(builder);
+        //RenderRecordLockStatusColumn(builder);
 
         // Investigation Status Column
         builder.OpenComponent<RadzenDataGridColumn<ReportProcessingSummary>>(15);

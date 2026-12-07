@@ -38,6 +38,7 @@ public partial class InvestigationListing : ComponentBase, IEventReceiver, IDisp
     [Inject] private NavigationManager _navigation { get; set; } = default!;
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
+    [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
     #endregion
 
     #region Properties
@@ -53,6 +54,7 @@ public partial class InvestigationListing : ComponentBase, IEventReceiver, IDisp
     private readonly HashSet<string> _lockedRecordKeys = new(StringComparer.OrdinalIgnoreCase);
     private string _activeRecordLockKey = string.Empty;
     private string _activeReportCode = string.Empty;
+    private bool _holdRecordLockAcrossNavigation = false;
     #endregion
     
     #region Lifecycle Methods
@@ -75,7 +77,11 @@ public partial class InvestigationListing : ComponentBase, IEventReceiver, IDisp
     public void Dispose()
     {
         EventBusDispatcher.Unregister(this);
-        _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
+        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
+        if (!_holdRecordLockAcrossNavigation)
+        {
+            _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
+        }
     }
 
     public async Task HandleEventAsync(NotificationSeverity severity, string title, string message, int duration)
@@ -143,7 +149,8 @@ public partial class InvestigationListing : ComponentBase, IEventReceiver, IDisp
         }
 
         var lockKey = LiveUpdateRecordLock.BuildKey(reportCode);
-        if (_lockedRecordKeys.Contains(lockKey))
+        var isStoreLocked = RecordLockStateStore.IsLockKeyLocked(lockKey);
+        if (_lockedRecordKeys.Contains(lockKey) || isStoreLocked)
         {
             await _notificationHelper.ShowWarningAsync($"Report {reportCode} and related records are locked by another session.");
             return false;
@@ -152,7 +159,12 @@ public partial class InvestigationListing : ComponentBase, IEventReceiver, IDisp
         _activeRecordLockKey = lockKey;
         _activeReportCode = reportCode;
         _lockedRecordKeys.Add(lockKey);
-        await PublishRecordLockAsync(lockKey, true, action);
+        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+            BuildCurrentSessionKey(),
+            lockKey,
+            _currentUserService?.UserCode,
+            PublishRecordLockAsync,
+            action);
         return true;
     }
 
@@ -171,8 +183,14 @@ public partial class InvestigationListing : ComponentBase, IEventReceiver, IDisp
 
         _activeRecordLockKey = string.Empty;
         _activeReportCode = string.Empty;
+        _holdRecordLockAcrossNavigation = false;
         _lockedRecordKeys.Remove(lockKey);
-        await PublishRecordLockAsync(lockKey, false, action);
+        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+            BuildCurrentSessionKey(),
+            lockKey,
+            _currentUserService?.UserCode,
+            PublishRecordLockAsync,
+            action);
     }
 
     private async Task PublishRecordLockAsync(string lockKey, bool isLocked, string action)
@@ -183,7 +201,7 @@ public partial class InvestigationListing : ComponentBase, IEventReceiver, IDisp
             SourceModule = nameof(InvestigationListing),
             OccurredOn = DateTime.Now,
             ActorUserCode = _currentUserService?.UserCode,
-            Message = LiveUpdateRecordLockMessage.Build(lockKey, action),
+            Message = LiveUpdateRecordLockMessage.Build(lockKey, action, _currentUserService?.UserCode),
             EntityType = nameof(Investigation),
             EntityCode = lockKey
         });
@@ -610,6 +628,7 @@ public partial class InvestigationListing : ComponentBase, IEventReceiver, IDisp
                 : $"/SMSRiskManagement/Investigations/{investigation.Code}/{investigation.HazardCode}";
 
             _logger.LogInformation("Navigating to investigation: {Code} with URL: {Url}", investigation.Code, navigationUrl);
+            _holdRecordLockAcrossNavigation = true;
             _navigation.NavigateToSecure(navigationUrl);
             await _notificationHelper.ShowInfoAsync($"Opening investigation {investigation.Code}");
         }
@@ -638,6 +657,7 @@ public partial class InvestigationListing : ComponentBase, IEventReceiver, IDisp
                 : $"/SMSRiskManagement/Investigations/{investigation.Code}/{investigation.HazardCode}";
 
             _logger.LogInformation("Navigating to edit investigation: {Code} with URL: {Url}", investigation.Code, navigationUrl);
+            _holdRecordLockAcrossNavigation = true;
             _navigation.NavigateToSecure(navigationUrl);
             await _notificationHelper.ShowInfoAsync($"Opening investigation editor for {investigation.Code}");
         }

@@ -6,8 +6,8 @@
 <RadzenFieldset Text="Basic Information" Style="margin-bottom: 1rem;">
     <RadzenRow Gap="1rem">
         <RadzenColumn Size="12" SizeMD="6">
-            <RadzenFormField Text="Mitigation Name" Variant="Variant.Outlined" Style="width: 100%;">
-                <RadzenTextBox @bind-Value="@Model.Name" Placeholder="Enter mitigation name..." Style="width: 100%;min-width:100%" Disabled="@DisableInputs" />
+            <RadzenFormField Text="Mitigation Name" Variant="Variant.Outlined" Style="width: 100%;" class="@(IsMitigationNameInvalid ? "validation-error-field" : string.Empty)">
+                <RadzenTextBox @bind-Value="@Model.Name" Placeholder="Enter mitigation name..." Style="width: 100%;min-width:100%" Disabled="@DisableInputs" class="@(IsMitigationNameInvalid ? "default-validation-textbox" : string.Empty)" />
             </RadzenFormField>
         </RadzenColumn>
         <RadzenColumn Size="6" SizeMD="6">
@@ -17,8 +17,8 @@
         </RadzenColumn>
     </RadzenRow>
 
-    <RadzenFormField Text="Description" Variant="Variant.Outlined" Style="width: 100%; min-width: 100%;">
-        <RadzenTextArea @bind-Value="@Model.Description" Rows="3" Placeholder="Describe the mitigation strategy in detail..." Style="width: 100%; min-width: 100%;" Disabled="@DisableInputs" />
+    <RadzenFormField Text="Description" Variant="Variant.Outlined" Style="width: 100%; min-width: 100%;" class="@(IsMitigationDescriptionInvalid ? "validation-error-field" : string.Empty)">
+        <RadzenTextArea @bind-Value="@Model.Description" Rows="3" Placeholder="Describe the mitigation strategy in detail..." Style="width: 100%; min-width: 100%;" Disabled="@DisableInputs" class="@(IsMitigationDescriptionInvalid ? "default-validation-textbox" : string.Empty)" />
     </RadzenFormField>
 </RadzenFieldset>
 
@@ -74,9 +74,25 @@
             </RadzenFormField>
         </RadzenColumn>
         <RadzenColumn Size="12" SizeMD="5">
-            <RadzenFormField Text="Assigned To" AllowFloatingLabel="false" Variant="Variant.Outlined" Style="width: 100%;">
-                <RadzenTextBox @bind-Value="@Model.AssignedTo" Placeholder="Person responsible..." Style="width: 100%;min-width:100%" Disabled="@DisableInputs" />
+            <RadzenFormField Text="Assigned To Email *" AllowFloatingLabel="false" Variant="Variant.Outlined" Style="width: 100%;" class="@(IsAssignedToEmailInvalid ? "validation-error-field" : string.Empty)">
+                <RadzenTextBox Name="AssignedToEmail"
+                               @bind-Value="@Model.AssignedTo"
+                               @oninput="@OnAssignedToEmailInput"
+                               Placeholder="name@domain.com"
+                               MaxLength="254"
+                               Style="display: block; width: 100%; min-width: 100%;"
+                               Disabled="@DisableInputs"
+                               class="@(IsAssignedToEmailInvalid ? "default-validation-textbox" : string.Empty)" />
             </RadzenFormField>
+            <RadzenRequiredValidator Component="AssignedToEmail" Text="Assigned To is required." />
+            <RadzenEmailValidator Component="AssignedToEmail" Text="Invalid email address" />
+            @if (!string.IsNullOrEmpty(AssignedToEmailValidationMessage))
+            {
+                <div class="text-danger small mt-1">
+                    <i class="fas fa-exclamation-circle me-1"></i>
+                    @AssignedToEmailValidationMessage
+                </div>
+            }
         </RadzenColumn>
     </RadzenRow>
 
@@ -98,4 +114,20 @@
         <RadzenTextArea @bind-Value="@Model.ResourceRequirements" Rows="2" Placeholder="Describe required resources..." Style="width: 100%; min-width: 100%;" Disabled="@DisableInputs" />
     </RadzenFormField>
 </RadzenFieldset>
+
+<style>
+.validation-error-field .rz-textbox,
+.validation-error-field .rz-textarea,
+.default-validation-textbox {
+    border: 2px solid #dc3545 !important;
+    border-radius: 0.375rem !important;
+    background-color: #fff5f5 !important;
+}
+
+.default-validation-textbox:focus {
+    border-color: #dc3545 !important;
+    box-shadow: 0 0 0 0.2rem rgba(220,53,69,.15) !important;
+}
+
+</style>
 

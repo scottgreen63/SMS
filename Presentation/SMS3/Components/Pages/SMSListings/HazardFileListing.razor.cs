@@ -22,6 +22,7 @@ using SMS_Shared.Configuration;
 using SMS3.Configuration;
 using SMS3.Components.Shared;
 using SMS3.Components.Shared.UIHelpers;
+using SMS3.Hubs.Contracts;
 
 namespace SMS3.Components.Pages.SMSListings;
 
@@ -29,7 +30,7 @@ namespace SMS3.Components.Pages.SMSListings;
 /// Hazard File Listing Component - Enhanced with full CRUD operations and advanced filtering
 /// Provides comprehensive data grid listing with view details, edit navigation, and delete functionality
 /// </summary>
-public partial class HazardFileListing : ComponentBase
+public partial class HazardFileListing : ComponentBase, IEventReceiver, IDisposable
 {
     #region Dependencies
     [Inject] private IBaseMediator _mediator { get; set; } = default!;
@@ -39,6 +40,8 @@ public partial class HazardFileListing : ComponentBase
     [Inject] private DialogService _dialogService { get; set; } = default!;
     [Inject] private IJSRuntime _jsRuntime { get; set; } = default!;
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
+    [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
+    [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
     #endregion
 
     #region Properties
@@ -77,16 +80,164 @@ public partial class HazardFileListing : ComponentBase
     private string _newFileContentType = string.Empty;
     private byte[]? _newFileData;
     private long _newFileSizeBytes;
+    private readonly HashSet<string> _lockedRecordKeys = new(StringComparer.OrdinalIgnoreCase);
+    private string _activeRecordLockKey = string.Empty;
+    private string _activeReportCode = string.Empty;
     #endregion
     
     #region Lifecycle Methods
     protected override async Task OnInitializedAsync()
     {
+        EventBusDispatcher.Register(this, _currentUserService?.UserCode ?? string.Empty, BuildCurrentSessionKey());
+        HydrateLockedRecordKeys();
         await LoadInitialData();
     }
 
-    private void EditFile(HazardFile file)
+    private void HydrateLockedRecordKeys()
     {
+        _lockedRecordKeys.Clear();
+        foreach (var lockKey in RecordLockStateStore.GetLockedKeys())
+        {
+            _lockedRecordKeys.Add(lockKey);
+        }
+    }
+
+    public void Dispose()
+    {
+        EventBusDispatcher.Unregister(this);
+        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
+        _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
+    }
+
+    public async Task HandleEventAsync(NotificationSeverity severity, string title, string message, int duration)
+    {
+        if (!title.Contains(LiveUpdateEventNames.RecordEditLocked, StringComparison.OrdinalIgnoreCase)
+            && !title.Contains(LiveUpdateEventNames.RecordEditReleased, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var lockKey = LiveUpdateRecordLockMessage.TryExtractLockKey(message);
+        if (!LiveUpdateRecordLock.TryGetReportCode(lockKey, out _))
+        {
+            return;
+        }
+
+        await InvokeAsync(async () =>
+        {
+            if (title.Contains(LiveUpdateEventNames.RecordEditLocked, StringComparison.OrdinalIgnoreCase))
+            {
+                _lockedRecordKeys.Add(lockKey!);
+            }
+            else
+            {
+                _lockedRecordKeys.Remove(lockKey!);
+                await LoadInitialData();
+                if (_filesGrid is not null)
+                {
+                    await _filesGrid.Reload();
+                }
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private string BuildCurrentSessionKey()
+    {
+        return $"hazard-file-listing:{_currentUserService?.UserCode}:{GetHashCode()}";
+    }
+
+    private bool IsRecordLocked(string? reportCode)
+    {
+        if (string.IsNullOrWhiteSpace(reportCode))
+        {
+            return false;
+        }
+
+        var lockKey = LiveUpdateRecordLock.BuildKey(reportCode);
+        var isStoreLocked = RecordLockStateStore.IsLockKeyLocked(lockKey);
+        if (!isStoreLocked)
+        {
+            _lockedRecordKeys.Remove(lockKey);
+        }
+
+        return _lockedRecordKeys.Contains(lockKey) || isStoreLocked;
+    }
+
+    private async Task<bool> TryAcquireRecordLockAsync(string? reportCode, string action)
+    {
+        if (string.IsNullOrWhiteSpace(reportCode))
+        {
+            await _notificationHelper.ShowWarningAsync("Unable to lock record graph because report code is missing.");
+            return false;
+        }
+
+        var lockKey = LiveUpdateRecordLock.BuildKey(reportCode);
+        var isStoreLocked = RecordLockStateStore.IsLockKeyLocked(lockKey);
+        if (_lockedRecordKeys.Contains(lockKey) || isStoreLocked)
+        {
+            await _notificationHelper.ShowWarningAsync($"Report {reportCode} and related records are locked by another session.");
+            return false;
+        }
+
+        _activeRecordLockKey = lockKey;
+        _activeReportCode = reportCode;
+        _lockedRecordKeys.Add(lockKey);
+        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+            BuildCurrentSessionKey(),
+            lockKey,
+            _currentUserService?.UserCode,
+            PublishRecordLockAsync,
+            action);
+        return true;
+    }
+
+    private async Task ReleaseActiveRecordLockAsync(string action)
+    {
+        var lockKey = _activeRecordLockKey;
+        if (string.IsNullOrWhiteSpace(lockKey) && !string.IsNullOrWhiteSpace(_activeReportCode))
+        {
+            lockKey = LiveUpdateRecordLock.BuildKey(_activeReportCode);
+        }
+
+        if (string.IsNullOrWhiteSpace(lockKey))
+        {
+            return;
+        }
+
+        _activeRecordLockKey = string.Empty;
+        _activeReportCode = string.Empty;
+        _lockedRecordKeys.Remove(lockKey);
+        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+            BuildCurrentSessionKey(),
+            lockKey,
+            _currentUserService?.UserCode,
+            PublishRecordLockAsync,
+            action);
+    }
+
+    private async Task PublishRecordLockAsync(string lockKey, bool isLocked, string action)
+    {
+        await _liveUpdatesPublisher.PublishToApplicationUsersAsync(new LiveUpdateEnvelope
+        {
+            EventName = isLocked ? LiveUpdateEventNames.RecordEditLocked : LiveUpdateEventNames.RecordEditReleased,
+            SourceModule = nameof(HazardFileListing),
+            OccurredOn = DateTime.Now,
+            ActorUserCode = _currentUserService?.UserCode,
+            Message = LiveUpdateRecordLockMessage.Build(lockKey, action, _currentUserService?.UserCode),
+            EntityType = nameof(HazardFile),
+            EntityCode = lockKey
+        });
+    }
+
+    private async Task EditFile(HazardFile file)
+    {
+        if (!await TryAcquireRecordLockAsync(file.ReportCode, "EditOpen"))
+        {
+            return;
+        }
+
         _showFileModal = false;
         _selectedFile = null;
         _fileDataUrl = string.Empty;
@@ -102,8 +253,9 @@ public partial class HazardFileListing : ComponentBase
         _showEditModal = true;
     }
 
-    private void CloseEditModal()
+    private async Task CloseEditModal()
     {
+        await ReleaseActiveRecordLockAsync("EditClosed");
         _showEditModal = false;
         _editingFile = null;
         _editHazardCode = string.Empty;
@@ -148,7 +300,7 @@ public partial class HazardFileListing : ComponentBase
             }
 
             await ShowSuccessAsyncNotification("Hazard file metadata updated successfully.");
-            CloseEditModal();
+            await CloseEditModal();
             await LoadInitialData();
         }
         catch (Exception ex)
@@ -879,6 +1031,11 @@ public partial class HazardFileListing : ComponentBase
     {
         try
         {
+            if (!await TryAcquireRecordLockAsync(file.ReportCode, "ViewOpen"))
+            {
+                return;
+            }
+
             _logger.LogInformation("Reading file: {Code} - {FileName}", file.Code, file.FileName);
 
             if (ShouldUseStoredExternalPath(file))
@@ -886,6 +1043,7 @@ public partial class HazardFileListing : ComponentBase
                 var resolvedPath = ResolveExternalFilePath(file.FilePath);
                 await _jsRuntime.InvokeVoidAsync("open", resolvedPath, "_blank");
                 await ShowInfoAsyncNotification($"Opened '{file.FileName}' in a new tab.");
+                await ReleaseActiveRecordLockAsync("ViewExternalOpened");
                 return;
             }
 
@@ -940,6 +1098,7 @@ public partial class HazardFileListing : ComponentBase
         }
         catch (Exception ex)
         {
+            await ReleaseActiveRecordLockAsync("ViewFailed");
             _logger.LogError(ex, "Error reading file: {Code}", file.Code);
             _fileViewError = "An error occurred while loading the file.";
             await ShowErrorAsyncNotification("Error reading file");
@@ -956,8 +1115,16 @@ public partial class HazardFileListing : ComponentBase
     // ===============================
     private async Task DeleteFile(HazardFile file)
     {
+        var lockAcquired = false;
         try
         {
+            if (!await TryAcquireRecordLockAsync(file.ReportCode, "DeleteStart"))
+            {
+                return;
+            }
+
+            lockAcquired = true;
+
             var confirmed = await _dialogService.Confirm(
                 $"Are you sure you want to delete '{file.FileName}'?\n\nThis action cannot be undone.",
                 "Delete File",
@@ -995,19 +1162,40 @@ public partial class HazardFileListing : ComponentBase
                     _logger.LogError("Failed to delete file {Code}: {Error}", file.Code, result.Error?.Message);
                 }
             }
+            else
+            {
+                if (lockAcquired)
+                {
+                    await ReleaseActiveRecordLockAsync("DeleteCancelled");
+                    lockAcquired = false;
+                }
+            }
         }
         catch (Exception ex)
         {
+            if (lockAcquired)
+            {
+                await ReleaseActiveRecordLockAsync("DeleteFailed");
+                lockAcquired = false;
+            }
             _logger.LogError(ex, "Error deleting file: {Code}", file.Code);
             await ShowErrorAsyncNotification("An error occurred while deleting the file.");
+        }
+        finally
+        {
+            if (lockAcquired)
+            {
+                await ReleaseActiveRecordLockAsync("DeleteCompleted");
+            }
         }
     }
 
     // ===============================
     // FILE MODAL METHODS
     // ===============================
-    private void CloseFileModal()
+    private async Task CloseFileModal()
     {
+        await ReleaseActiveRecordLockAsync("ViewClosed");
         _showFileModal = false;
         _selectedFile = null;
         _fileDataUrl = string.Empty;

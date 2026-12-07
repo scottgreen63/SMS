@@ -12,6 +12,7 @@ using SMS_Domain.Events;
 using SMS_Application.Common;
 using SMS_Domain.Entities;
 using SMS_Application.Queries;
+using SMS_Domain.ValueObjects;
 
 namespace SMS_Application.EventHandlers
 {
@@ -733,20 +734,26 @@ public sealed class MitigationStatusChangedEventHandler : BaseDomainEventHandler
         }
 
         var mitigation = mitigationResult.Value;
-        var recipient = mitigation.AssignedTo?.Trim();
-
-        if (string.IsNullOrWhiteSpace(recipient))
+        var recipientRaw = mitigation.AssignedTo?.Trim();
+        if (string.IsNullOrWhiteSpace(recipientRaw))
         {
-            _logger.LogApplicationInformation(
-                "Skipping approved notification email for mitigation {MitigationId} because AssignedTo is empty.",
+            _logger.LogApplicationWarning(
+                "Cannot send approved notification email for mitigation {MitigationId} because AssignedTo is empty.",
                 domainEvent.MitigationId);
-            return Result.Success();
+            return Result.Failure(DomainErrors.MitigationError.AssignedToRequired);
         }
 
-        if (!recipient.Contains('@'))
+        var recipientEmailResult = Email.Create(recipientRaw);
+        if (recipientEmailResult.IsFailure)
         {
-            recipient = $"{recipient}@flypdx.com";
+            _logger.LogApplicationWarning(
+                "Cannot send approved notification email for mitigation {MitigationId} because AssignedTo is not a valid email address: {AssignedTo}",
+                domainEvent.MitigationId,
+                recipientRaw);
+            return Result.Failure(DomainErrors.MitigationError.AssignedToInvalidEmail);
         }
+
+        var recipient = recipientEmailResult.Value.Value;
 
         var emailEvent = new EmailNotificationEvent(
             toRecipients: new List<string> { recipient },
@@ -761,6 +768,7 @@ public sealed class MitigationStatusChangedEventHandler : BaseDomainEventHandler
             relatedEntityId: mitigation.Code,
             emailMetadata: new Dictionary<string, object>
             {
+                { "AllowDirectToRecipients", true },
                 { "MitigationId", domainEvent.MitigationId },
                 { "Status", domainEvent.Status },
                 { "ChangedBy", domainEvent.ChangedBy },

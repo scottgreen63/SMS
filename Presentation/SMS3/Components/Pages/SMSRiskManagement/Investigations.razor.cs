@@ -1028,11 +1028,11 @@ public partial class Investigations : ComponentBase, IDisposable
     /// <summary>
     /// Navigate back to investigations listings
     /// </summary>
-    private void NavigateToListings()
+    private async Task NavigateToListings()
     {
         if (!string.IsNullOrWhiteSpace(_activeInvestigationLockKey))
         {
-            _ = InvokeAsync(() => ReleaseActiveInvestigationLockAsync("NavigateToListings"));
+            await ReleaseActiveInvestigationLockAsync("NavigateToListings");
         }
 
         var returnTarget = ReturnTo;

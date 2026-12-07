@@ -16,6 +16,7 @@ public partial class ReportValidationListing : ComponentBase, IEventReceiver, ID
     [Inject] private INotificationHelper _notificationHelper { get; set; } = default!;
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
+    [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
     
 
     private RadzenDataGrid<ReportValidation>? _validationsGrid;
@@ -46,6 +47,7 @@ public partial class ReportValidationListing : ComponentBase, IEventReceiver, ID
     public void Dispose()
     {
         EventBusDispatcher.Unregister(this);
+        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
         _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
     }
 
@@ -124,7 +126,12 @@ public partial class ReportValidationListing : ComponentBase, IEventReceiver, ID
         _activeRecordLockKey = lockKey;
         _activeReportCode = reportCode;
         _lockedRecordKeys.Add(lockKey);
-        await PublishRecordLockAsync(lockKey, true, action);
+        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+            BuildCurrentSessionKey(),
+            lockKey,
+            _currentUserService?.UserCode,
+            PublishRecordLockAsync,
+            action);
         return true;
     }
 
@@ -144,7 +151,12 @@ public partial class ReportValidationListing : ComponentBase, IEventReceiver, ID
         _activeRecordLockKey = string.Empty;
         _activeReportCode = string.Empty;
         _lockedRecordKeys.Remove(lockKey);
-        await PublishRecordLockAsync(lockKey, false, action);
+        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+            BuildCurrentSessionKey(),
+            lockKey,
+            _currentUserService?.UserCode,
+            PublishRecordLockAsync,
+            action);
     }
 
     private async Task PublishRecordLockAsync(string lockKey, bool isLocked, string action)
@@ -155,7 +167,7 @@ public partial class ReportValidationListing : ComponentBase, IEventReceiver, ID
             SourceModule = nameof(ReportValidationListing),
             OccurredOn = DateTime.Now,
             ActorUserCode = _currentUserService?.UserCode,
-            Message = LiveUpdateRecordLockMessage.Build(lockKey, action),
+            Message = LiveUpdateRecordLockMessage.Build(lockKey, action, _currentUserService?.UserCode),
             EntityType = nameof(ReportValidation),
             EntityCode = lockKey
         });

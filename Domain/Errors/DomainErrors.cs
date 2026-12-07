@@ -474,6 +474,8 @@ public static class DomainErrors
         public static Error InvalidType => new Error("Mitigation.InvalidType", "The Mitigation Type is invalid.");
         public static Error InvalidStatus => new Error("Mitigation.InvalidStatus", "The Mitigation Status is invalid.");
         public static Error InvalidAssignment => new Error("Mitigation.InvalidAssignment", "The Mitigation assignment is invalid.");
+        public static Error AssignedToRequired => new Error("Mitigation.AssignedToRequired", "Assigned To is required.");
+        public static Error AssignedToInvalidEmail => new Error("Mitigation.AssignedToInvalidEmail", "Assigned To must be a valid email address.");
         public static Error InvalidDueDate => new Error("Mitigation.InvalidDueDate", "The Mitigation due date is invalid.");
         public static Error InvalidProgress => new Error("Mitigation.InvalidProgress", "The progress percentage must be between 0 and 100.");
         public static Error InvalidApprover => new Error("Mitigation.InvalidApprover", "The approver is required.");

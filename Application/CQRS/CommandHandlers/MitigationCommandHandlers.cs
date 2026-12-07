@@ -11,6 +11,7 @@
 using SMS_Domain.Entities;
 using SMS_Domain.Enums;
 using SMS_Domain.Events;
+using SMS_Domain.ValueObjects;
 using SMS_Application.Queries;
 
 using Microsoft.Extensions.Logging;
@@ -44,6 +45,15 @@ public class CreateMitigationCommandHandler : BaseCommandBundle, IBaseRequestHan
                 return Result<Mitigation>.Failure<Mitigation>(DomainErrors.MitigationError.NullOrEmpty);
             }
 
+            var assigneeValidationResult = ValidateAssignedToEmail(request.Mitigation);
+            if (assigneeValidationResult.IsFailure)
+            {
+                _logger.LogApplicationWarning("CreateMitigationCommand validation failed for AssignedTo on mitigation {Code}: {Error}",
+                    request.Mitigation.Code,
+                    assigneeValidationResult.Error.Message);
+                return Result<Mitigation>.Failure<Mitigation>(assigneeValidationResult.Error);
+            }
+
             _logger.LogApplicationInformation(" Processing CreateMitigationCommand for Code: {Code}", request.Mitigation.Code);
 
             var result = await _mitigationService.CreateMitigationAsync(request.Mitigation, cancellationToken);
@@ -71,6 +81,23 @@ public class CreateMitigationCommandHandler : BaseCommandBundle, IBaseRequestHan
             _logger.LogApplicationError("Unexpected error occurred while creating Mitigation", ApplicationEventIds.Error, ex);
             return Result<Mitigation>.Failure<Mitigation>(DomainErrors.MitigationError.CreateFailed);
         }
+    }
+
+    private static Result ValidateAssignedToEmail(Mitigation mitigation)
+    {
+        if (string.IsNullOrWhiteSpace(mitigation.AssignedTo))
+        {
+            return Result.Failure(DomainErrors.MitigationError.AssignedToRequired);
+        }
+
+        var emailResult = Email.Create(mitigation.AssignedTo);
+        if (emailResult.IsFailure)
+        {
+            return Result.Failure(DomainErrors.MitigationError.AssignedToInvalidEmail);
+        }
+
+        mitigation.AssignedTo = emailResult.Value.Value;
+        return Result.Success();
     }
 
 }
@@ -108,6 +135,15 @@ public class UpdateMitigationCommandHandler : BaseCommandBundle, IBaseRequestHan
             {
                 _logger.LogApplicationError("UpdateMitigationCommand received with null request or mitigation", ApplicationEventIds.Error, null);
                 return Result<Mitigation>.Failure<Mitigation>(DomainErrors.MitigationError.NullOrEmpty);
+            }
+
+            var assigneeValidationResult = ValidateAssignedToEmail(request.Mitigation);
+            if (assigneeValidationResult.IsFailure)
+            {
+                _logger.LogApplicationWarning("UpdateMitigationCommand validation failed for AssignedTo on mitigation {Code}: {Error}",
+                    request.Mitigation.Code,
+                    assigneeValidationResult.Error.Message);
+                return Result<Mitigation>.Failure<Mitigation>(assigneeValidationResult.Error);
             }
 
             _logger.LogApplicationInformation(" Processing UpdateMitigationCommand for ID: {Id}", request.Mitigation.Id);
@@ -267,6 +303,23 @@ public class UpdateMitigationCommandHandler : BaseCommandBundle, IBaseRequestHan
             _logger.LogApplicationError("Unexpected error occurred while updating Mitigation with ID: {Id}", ApplicationEventIds.Error, ex);
             return Result<Mitigation>.Failure<Mitigation>(DomainErrors.MitigationError.UpdateFailed);
         }
+    }
+
+    private static Result ValidateAssignedToEmail(Mitigation mitigation)
+    {
+        if (string.IsNullOrWhiteSpace(mitigation.AssignedTo))
+        {
+            return Result.Failure(DomainErrors.MitigationError.AssignedToRequired);
+        }
+
+        var emailResult = Email.Create(mitigation.AssignedTo);
+        if (emailResult.IsFailure)
+        {
+            return Result.Failure(DomainErrors.MitigationError.AssignedToInvalidEmail);
+        }
+
+        mitigation.AssignedTo = emailResult.Value.Value;
+        return Result.Success();
     }
 }
 

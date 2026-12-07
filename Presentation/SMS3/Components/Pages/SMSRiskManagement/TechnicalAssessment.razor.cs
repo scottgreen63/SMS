@@ -9,13 +9,14 @@ using SMS3.Components.Shared;
 using SMS3.Components.Shared.UIHelpers;
 using SMS3.Configuration;
 using SMS3.Configuration.Extensions;
+using SMS3.Hubs.Contracts;
 
 namespace SMS3.Components.Pages.SMSRiskManagement;
 
 /// <summary>
 /// Technical Assessment - Comprehensive 5-step SMS risk assessment methodology
 /// </summary>
-public partial class TechnicalAssessment : ComponentBase
+public partial class TechnicalAssessment : ComponentBase, IDisposable
 {
     
     #region Parameters and Injection
@@ -37,6 +38,8 @@ public partial class TechnicalAssessment : ComponentBase
     [Inject] private INotificationHelper _notificationHelper { get; set; } = default!;
     [Inject] private IBaseEventBus _eventBus { get; set; } = default!;
     [Inject] private IConfiguration _configuration { get; set; } = default!;
+    [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
+    [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
     
 
 
@@ -70,6 +73,7 @@ public partial class TechnicalAssessment : ComponentBase
         }
     }
     private bool _isAssessmentModeResolved => TechRiskAssessment is not null || SourceReport is not null;
+    private string _activeReportLockKey = string.Empty;
 
     #endregion
 
@@ -181,6 +185,7 @@ public partial class TechnicalAssessment : ComponentBase
         }
 
         await LoadAssessmentDataAsync();
+        await EnsureReportLockAsync("Open");
     }
 
     protected override async Task OnParametersSetAsync()
@@ -211,6 +216,11 @@ public partial class TechnicalAssessment : ComponentBase
             await LoadAssessmentDataAsync();
             LastLoadedReportId = ReportId;
             LastLoadedHazardId = HazardId;
+
+            if (routeContextChanged)
+            {
+                await EnsureReportLockAsync("RouteChanged");
+            }
         }
         
         if (currentStep == 3)
@@ -228,6 +238,7 @@ public partial class TechnicalAssessment : ComponentBase
                 _logger.LogWarning("Cannot reload Step3 data - missing TechRiskAssessment or ReportHazards");
             }
         }
+
         // Log the step change
         if (StepNumber != null)
         {
@@ -237,6 +248,121 @@ public partial class TechnicalAssessment : ComponentBase
         await InvokeAsync(StateHasChanged);
 
         _logger.LogInformation("OnParametersSetAsync completed - Current step: {CurrentStep}", CurrentStep);
+    }
+
+    public void Dispose()
+    {
+        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
+        _ = InvokeAsync(() => ReleaseActiveReportLockAsync("NavigationAway"));
+    }
+
+    private string BuildCurrentSessionKey()
+    {
+        return $"technical-assessment:{_currentUserService?.UserCode}:{GetHashCode()}";
+    }
+
+    private string? ResolveReportCodeForLock()
+    {
+        if (!string.IsNullOrWhiteSpace(ReportId))
+        {
+            return ReportId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(SourceReport?.Code))
+        {
+            return SourceReport.Code;
+        }
+
+        return null;
+    }
+
+    private async Task<bool> EnsureReportLockAsync(string action)
+    {
+        var reportCode = ResolveReportCodeForLock();
+        if (string.IsNullOrWhiteSpace(reportCode))
+        {
+            return false;
+        }
+
+        var lockKey = LiveUpdateRecordLock.BuildKey(reportCode);
+        if (string.Equals(_activeReportLockKey, lockKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var activeLock = RecordLockStateStore.GetActiveLocks()
+            .FirstOrDefault(lockInfo => string.Equals(lockInfo.LockKey, lockKey, StringComparison.OrdinalIgnoreCase));
+
+        if (activeLock is not null
+            && !string.IsNullOrWhiteSpace(activeLock.LockedByUserCode)
+            && !string.Equals(activeLock.LockedByUserCode, _currentUserService?.UserCode, StringComparison.OrdinalIgnoreCase))
+        {
+            await _notificationHelper.ShowWarningAsync($"Report {reportCode} and related records are locked by another session.");
+            _navigation.NavigateToSecure("/SMSListings/RiskAssessments");
+            return false;
+        }
+
+        _activeReportLockKey = lockKey;
+        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+            BuildCurrentSessionKey(),
+            lockKey,
+            _currentUserService?.UserCode,
+            PublishReportLockAsync,
+            action);
+
+        return true;
+    }
+
+    private async Task ReleaseActiveReportLockAsync(string action)
+    {
+        var lockKey = _activeReportLockKey;
+        if (string.IsNullOrWhiteSpace(lockKey))
+        {
+            var reportCode = ResolveReportCodeForLock();
+            if (string.IsNullOrWhiteSpace(reportCode))
+            {
+                return;
+            }
+
+            lockKey = LiveUpdateRecordLock.BuildKey(reportCode);
+        }
+
+        var activeLock = RecordLockStateStore.GetActiveLocks()
+            .FirstOrDefault(lockInfo => string.Equals(lockInfo.LockKey, lockKey, StringComparison.OrdinalIgnoreCase));
+
+        if (activeLock is null)
+        {
+            _activeReportLockKey = string.Empty;
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(activeLock.LockedByUserCode)
+            && !string.Equals(activeLock.LockedByUserCode, _currentUserService?.UserCode, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _activeReportLockKey = string.Empty;
+        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+            BuildCurrentSessionKey(),
+            lockKey,
+            _currentUserService?.UserCode,
+            PublishReportLockAsync,
+            action);
+    }
+
+    private async Task PublishReportLockAsync(string lockKey, bool isLocked, string action)
+    {
+        await _liveUpdatesPublisher.PublishToApplicationUsersAsync(new LiveUpdateEnvelope
+        {
+            EventName = isLocked ? LiveUpdateEventNames.RecordEditLocked : LiveUpdateEventNames.RecordEditReleased,
+            SourceModule = nameof(TechnicalAssessment),
+            OccurredOn = DateTime.Now,
+            ActorUserCode = _currentUserService?.UserCode,
+            Message = LiveUpdateRecordLockMessage.Build(lockKey, action, _currentUserService?.UserCode),
+            EntityType = nameof(RiskAssessment),
+            EntityCode = lockKey
+        });
     }
 
     #endregion
@@ -1069,7 +1195,7 @@ public partial class TechnicalAssessment : ComponentBase
                     }
 
                     await _notificationHelper.ShowSuccessAsync("Assessment saved at Step 4. Complete scoring to submit.");
-                    NavigateAfterAssessmentAction(isCompleted: false);
+                    await NavigateAfterAssessmentAction(isCompleted: false);
                     return;
                 }
             }
@@ -1110,7 +1236,7 @@ public partial class TechnicalAssessment : ComponentBase
                     ? "Risk Registry Only assessment completed successfully!"
                     : "Technical Assessment completed successfully!";
                 await _notificationHelper.ShowSuccessAsync(successMessage);
-                NavigateAfterAssessmentAction(isCompleted: true);
+                await NavigateAfterAssessmentAction(isCompleted: true);
             }
             else
             {
@@ -1130,7 +1256,7 @@ public partial class TechnicalAssessment : ComponentBase
                 {
                     await _notificationHelper.ShowSuccessAsync("Technical Assessment completed successfully!");
                 }
-                NavigateAfterAssessmentAction(isCompleted: false);
+                await NavigateAfterAssessmentAction(isCompleted: false);
             }
         }
         catch (Exception ex)
@@ -1145,8 +1271,10 @@ public partial class TechnicalAssessment : ComponentBase
         }
     }
 
-    private void NavigateAfterAssessmentAction(bool isCompleted)
+    private async Task NavigateAfterAssessmentAction(bool isCompleted)
     {
+        await ReleaseActiveReportLockAsync(isCompleted ? "AssessmentCompleted" : "AssessmentSaved");
+
         if (isCompleted)
         {
             _navigation.NavigateToSecure("/SMSRiskManagement/ReportProcessing?tab=validation");

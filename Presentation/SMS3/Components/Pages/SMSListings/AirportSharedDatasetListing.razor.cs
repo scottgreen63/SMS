@@ -20,6 +20,7 @@ using SMS_Shared.Configuration;
 using SMS3.Components.Shared;
 using SMS3.Components.Shared.UIHelpers;
 using SMS3.Configuration.Extensions;
+using SMS3.Hubs.Contracts;
 
 namespace SMS3.Components.Pages.SMSListings;
 
@@ -27,7 +28,7 @@ namespace SMS3.Components.Pages.SMSListings;
 /// Airport Shared Dataset Listing page component
 /// Displays ADAM datasets with full CRUD operations and export capabilities
 /// </summary>
-public partial class AirportSharedDatasetListing : ComponentBase
+public partial class AirportSharedDatasetListing : ComponentBase, IEventReceiver, IDisposable
 {
     #region Injected Services
     [Inject] private IBaseMediator Mediator { get; set; } = default!;
@@ -38,18 +39,168 @@ public partial class AirportSharedDatasetListing : ComponentBase
     [Inject] private DialogService DialogService { get; set; } = default!;
     [Inject] private NavigationManager Navigation { get; set; } = default!;
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
+    [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
+    [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
     #endregion
 
     #region State Properties
     private RadzenDataGrid<AirportSharedDataset>? _datasetsGrid;
     private IEnumerable<AirportSharedDataset> _datasets = new List<AirportSharedDataset>();
     private int _totalCount;
+    private readonly HashSet<string> _lockedRecordKeys = new(StringComparer.OrdinalIgnoreCase);
+    private string _activeRecordLockKey = string.Empty;
+    private string _activeReportCode = string.Empty;
+    private bool _holdRecordLockAcrossNavigation = false;
     #endregion
 
     #region Lifecycle Methods
     protected override async Task OnInitializedAsync()
     {
+        EventBusDispatcher.Register(this, _currentUserService?.UserCode ?? string.Empty, BuildCurrentSessionKey());
+        HydrateLockedRecordKeys();
         await LoadInitialData();
+    }
+
+    private void HydrateLockedRecordKeys()
+    {
+        _lockedRecordKeys.Clear();
+        foreach (var lockKey in RecordLockStateStore.GetLockedKeys())
+        {
+            _lockedRecordKeys.Add(lockKey);
+        }
+    }
+
+    public void Dispose()
+    {
+        EventBusDispatcher.Unregister(this);
+        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
+        if (!_holdRecordLockAcrossNavigation)
+        {
+            _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
+        }
+    }
+
+    public async Task HandleEventAsync(NotificationSeverity severity, string title, string message, int duration)
+    {
+        if (!title.Contains(LiveUpdateEventNames.RecordEditLocked, StringComparison.OrdinalIgnoreCase)
+            && !title.Contains(LiveUpdateEventNames.RecordEditReleased, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var lockKey = LiveUpdateRecordLockMessage.TryExtractLockKey(message);
+        if (!LiveUpdateRecordLock.TryGetReportCode(lockKey, out _))
+        {
+            return;
+        }
+
+        await InvokeAsync(async () =>
+        {
+            if (title.Contains(LiveUpdateEventNames.RecordEditLocked, StringComparison.OrdinalIgnoreCase))
+            {
+                _lockedRecordKeys.Add(lockKey!);
+            }
+            else
+            {
+                _lockedRecordKeys.Remove(lockKey!);
+                await LoadInitialData();
+                if (_datasetsGrid is not null)
+                {
+                    await _datasetsGrid.Reload();
+                }
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private string BuildCurrentSessionKey()
+    {
+        return $"airport-shared-dataset-listing:{_currentUserService?.UserCode}:{GetHashCode()}";
+    }
+
+    private bool IsRecordLocked(string? reportCode)
+    {
+        if (string.IsNullOrWhiteSpace(reportCode))
+        {
+            return false;
+        }
+
+        var lockKey = LiveUpdateRecordLock.BuildKey(reportCode);
+        var isStoreLocked = RecordLockStateStore.IsLockKeyLocked(lockKey);
+        if (!isStoreLocked)
+        {
+            _lockedRecordKeys.Remove(lockKey);
+        }
+
+        return _lockedRecordKeys.Contains(lockKey) || isStoreLocked;
+    }
+
+    private async Task<bool> TryAcquireRecordLockAsync(string? reportCode, string action)
+    {
+        if (string.IsNullOrWhiteSpace(reportCode))
+        {
+            await ShowWarningAsyncNotification("Unable to lock record graph because report code is missing.");
+            return false;
+        }
+
+        var lockKey = LiveUpdateRecordLock.BuildKey(reportCode);
+        var isStoreLocked = RecordLockStateStore.IsLockKeyLocked(lockKey);
+        if (_lockedRecordKeys.Contains(lockKey) || isStoreLocked)
+        {
+            await ShowWarningAsyncNotification($"Report {reportCode} and related records are locked by another session.");
+            return false;
+        }
+
+        _activeRecordLockKey = lockKey;
+        _activeReportCode = reportCode;
+        _lockedRecordKeys.Add(lockKey);
+        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+            BuildCurrentSessionKey(),
+            lockKey,
+            _currentUserService?.UserCode,
+            PublishRecordLockAsync,
+            action);
+        return true;
+    }
+
+    private async Task ReleaseActiveRecordLockAsync(string action)
+    {
+        var lockKey = _activeRecordLockKey;
+        if (string.IsNullOrWhiteSpace(lockKey) && !string.IsNullOrWhiteSpace(_activeReportCode))
+        {
+            lockKey = LiveUpdateRecordLock.BuildKey(_activeReportCode);
+        }
+
+        if (string.IsNullOrWhiteSpace(lockKey))
+        {
+            return;
+        }
+
+        _activeRecordLockKey = string.Empty;
+        _activeReportCode = string.Empty;
+        _holdRecordLockAcrossNavigation = false;
+        _lockedRecordKeys.Remove(lockKey);
+        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+            BuildCurrentSessionKey(),
+            lockKey,
+            _currentUserService?.UserCode,
+            PublishRecordLockAsync,
+            action);
+    }
+
+    private async Task PublishRecordLockAsync(string lockKey, bool isLocked, string action)
+    {
+        await _liveUpdatesPublisher.PublishToApplicationUsersAsync(new LiveUpdateEnvelope
+        {
+            EventName = isLocked ? LiveUpdateEventNames.RecordEditLocked : LiveUpdateEventNames.RecordEditReleased,
+            SourceModule = nameof(AirportSharedDatasetListing),
+            OccurredOn = DateTime.Now,
+            ActorUserCode = _currentUserService?.UserCode,
+            Message = LiveUpdateRecordLockMessage.Build(lockKey, action, _currentUserService?.UserCode),
+            EntityType = nameof(AirportSharedDataset),
+            EntityCode = lockKey
+        });
     }
     #endregion
 
@@ -151,13 +302,20 @@ public partial class AirportSharedDatasetListing : ComponentBase
     {
         try
         {
+            if (!await TryAcquireRecordLockAsync(dataset.ReportCode, "ViewStart"))
+            {
+                return;
+            }
+
             Logger.LogInformation("Viewing dataset: {Code}", dataset.Code);
 
             // Navigate to dataset details page
+            _holdRecordLockAcrossNavigation = true;
             Navigation.NavigateToSecure($"/DatasetDetails/{dataset.Code}");
         }
         catch (Exception ex)
         {
+            await ReleaseActiveRecordLockAsync("ViewFailed");
             Logger.LogError(ex, "Error viewing dataset {Code}", dataset.Code);
             await ShowErrorAsyncNotification("Error opening dataset details");
         }
@@ -167,11 +325,17 @@ public partial class AirportSharedDatasetListing : ComponentBase
     {
         try
         {
+            if (!await TryAcquireRecordLockAsync(dataset.ReportCode, "EditStart"))
+            {
+                return;
+            }
+
             Logger.LogInformation("Editing dataset: {Code} with HazardCode: {HazardCode}", dataset.Code, dataset.HazardCode);
 
             // We need to look up the ReportCode from the Hazard since the dataset only has HazardCode
             if (string.IsNullOrEmpty(dataset.HazardCode))
             {
+                await ReleaseActiveRecordLockAsync("EditMissingHazardCode");
                 await ShowErrorAsyncNotification("Dataset does not have an associated hazard code for editing");
                 return;
             }
@@ -187,6 +351,7 @@ public partial class AirportSharedDatasetListing : ComponentBase
 
                 if (string.IsNullOrEmpty(reportCode))
                 {
+                    await ReleaseActiveRecordLockAsync("EditMissingReportCode");
                     await ShowErrorAsyncNotification("Associated hazard does not have a report code");
                     return;
                 }
@@ -195,10 +360,12 @@ public partial class AirportSharedDatasetListing : ComponentBase
                 var editUrl = $"/SMSRiskManagement/AirportSharedDataset/{reportCode}/{dataset.HazardCode}";
                 Logger.LogInformation("Navigating to edit dataset: {Url}", editUrl);
 
+                _holdRecordLockAcrossNavigation = true;
                 Navigation.NavigateToSecure(editUrl);
             }
             else
             {
+                await ReleaseActiveRecordLockAsync("EditHazardLookupFailed");
                 await ShowErrorAsyncNotification($"Could not find hazard {dataset.HazardCode} associated with this dataset");
                 Logger.LogError("Failed to find hazard {HazardCode} for dataset {DatasetCode}: {Error}",
                     dataset.HazardCode, dataset.Code, hazardResult.Error?.Message);
@@ -206,6 +373,7 @@ public partial class AirportSharedDatasetListing : ComponentBase
         }
         catch (Exception ex)
         {
+            await ReleaseActiveRecordLockAsync("EditFailed");
             Logger.LogError(ex, "Error editing dataset {Code}", dataset.Code);
             await ShowErrorAsyncNotification("Error opening dataset editor");
         }
@@ -275,8 +443,16 @@ public partial class AirportSharedDatasetListing : ComponentBase
 
     private async Task DeleteDataset(AirportSharedDataset dataset)
     {
+        var lockAcquired = false;
         try
         {
+            if (!await TryAcquireRecordLockAsync(dataset.ReportCode, "DeleteStart"))
+            {
+                return;
+            }
+
+            lockAcquired = true;
+
             Logger.LogInformation("Delete requested for dataset: {Code}", dataset.Code);
 
             // Show confirmation dialog
@@ -294,11 +470,31 @@ public partial class AirportSharedDatasetListing : ComponentBase
             {
                 await PerformDelete(dataset);
             }
+            else
+            {
+                if (lockAcquired)
+                {
+                    await ReleaseActiveRecordLockAsync("DeleteCancelled");
+                    lockAcquired = false;
+                }
+            }
         }
         catch (Exception ex)
         {
+            if (lockAcquired)
+            {
+                await ReleaseActiveRecordLockAsync("DeleteFailed");
+                lockAcquired = false;
+            }
             Logger.LogError(ex, "Error initiating delete for dataset {Code}", dataset.Code);
             await ShowErrorAsyncNotification("Error deleting dataset");
+        }
+        finally
+        {
+            if (lockAcquired)
+            {
+                await ReleaseActiveRecordLockAsync("DeleteCompleted");
+            }
         }
     }
 
@@ -316,8 +512,10 @@ public partial class AirportSharedDatasetListing : ComponentBase
             {
                 await ShowSuccessAsyncNotification($"Dataset '{dataset.Code}' deleted successfully");
                 await LoadInitialData(); // Refresh the grid
-            if (_datasetsGrid != null)
-                await _datasetsGrid.Reload(); // Refresh the grid display
+                if (_datasetsGrid is not null)
+                {
+                    await _datasetsGrid.Reload(); // Refresh the grid display
+                }
             }
             else
             {
@@ -347,6 +545,11 @@ public partial class AirportSharedDatasetListing : ComponentBase
     private async Task ShowInfoAsyncNotification(string message)
     {
         await _notificationHelper.ShowInfoAsync(message);
+    }
+
+    private async Task ShowWarningAsyncNotification(string message)
+    {
+        await _notificationHelper.ShowWarningAsync(message);
     }
     #endregion
 }
