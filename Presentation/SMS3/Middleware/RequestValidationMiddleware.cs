@@ -277,11 +277,13 @@ public class RequestValidationMiddleware
         // Check against allowed extensions first (if specified)
         if (_config.AllowedFileExtensions.Any())
         {
-            return _config.AllowedFileExtensions.Contains(extension);
+            return _config.AllowedFileExtensions.Any(allowed =>
+                string.Equals(allowed?.Trim(), extension, StringComparison.OrdinalIgnoreCase));
         }
 
         // Otherwise, check against blocked extensions
-        return !_config.BlockedFileExtensions.Contains(extension);
+        return !_config.BlockedFileExtensions.Any(blocked =>
+            string.Equals(blocked?.Trim(), extension, StringComparison.OrdinalIgnoreCase));
     }
 
     private void LogRequest(HttpContext context)

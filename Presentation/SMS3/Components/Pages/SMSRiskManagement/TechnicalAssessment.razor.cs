@@ -814,29 +814,6 @@ public partial class TechnicalAssessment : ComponentBase, IDisposable
         }
     }
     
-    private async Task LoadAvailableAssessorsAsync()
-    {
-        try
-        {
-            var usersQuery = new GetUsersByApplicationGroupCodeQuery("AG-0007");
-            var usersResult = await _mediator.SendAsync(usersQuery, CancellationToken.None);
-            if (usersResult.IsSuccess)
-            {
-                AvailableAssessors = usersResult.Value?.ToList() ?? new List<SMSApplicationUser>();
-                BuildLeadAssessorOptions();
-            }
-            else
-            {
-                BuildLeadAssessorOptions();
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Could not load available assessors");
-            BuildLeadAssessorOptions();
-        }
-    }
-
     private void BuildLeadAssessorOptions()
     {
         LeadAssessorOptions = new List<DropdownOption>
@@ -933,23 +910,40 @@ public partial class TechnicalAssessment : ComponentBase, IDisposable
             {
                 AvailableSMSUsers = smsUsersResult.Value?.Where(u => u.IsActive).ToList() ?? new List<SMSApplicationUser>();
             }
+
+            var investigatorsGroupCode = _configuration.GetInvestigatorsGroupCode();
+            var assessorsGroupCode = _configuration.GetRiskAssessorsGroupCode();
             
             // Load Investigators Users
-            var investigatorsQuery = new GetUsersByApplicationGroupCodeQuery("AG-0006");
-            var investigatorsResult = await _mediator.SendAsync(investigatorsQuery, CancellationToken.None);
-
-            if (investigatorsResult.IsSuccess && investigatorsResult.Value != null)
+            if (string.IsNullOrWhiteSpace(investigatorsGroupCode))
             {
-                AvailableInvestigators = investigatorsResult.Value.ToList();                
+                _logger.LogWarning("ApplicationGroups:InvestigatorsGroup is not configured. Investigator options cannot be populated.");
+            }
+            else
+            {
+                var investigatorsQuery = new GetUsersByApplicationGroupCodeQuery(investigatorsGroupCode);
+                var investigatorsResult = await _mediator.SendAsync(investigatorsQuery, CancellationToken.None);
+
+                if (investigatorsResult.IsSuccess && investigatorsResult.Value != null)
+                {
+                    AvailableInvestigators = investigatorsResult.Value.ToList();
+                }
             }
 
             // Load Assessors Users
-            var usersQuery = new GetUsersByApplicationGroupCodeQuery("AG-0007");
-            var usersResult = await _mediator.SendAsync(usersQuery, CancellationToken.None);
-            if (usersResult.IsSuccess)
+            if (string.IsNullOrWhiteSpace(assessorsGroupCode))
             {
-                AvailableAssessors = usersResult.Value?.ToList() ?? new List<SMSApplicationUser>();
                 BuildLeadAssessorOptions();
+            }
+            else
+            {
+                var usersQuery = new GetUsersByApplicationGroupCodeQuery(assessorsGroupCode);
+                var usersResult = await _mediator.SendAsync(usersQuery, CancellationToken.None);
+                if (usersResult.IsSuccess)
+                {
+                    AvailableAssessors = usersResult.Value?.ToList() ?? new List<SMSApplicationUser>();
+                    BuildLeadAssessorOptions();
+                }
             }
 
             // Load Stakeholder Users

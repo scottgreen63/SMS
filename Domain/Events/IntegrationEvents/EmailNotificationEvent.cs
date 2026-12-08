@@ -41,7 +41,6 @@ public class EmailNotificationEvent : IBaseIntegrationEvent
     public bool IsHtmlContent { get; private set; }
 
     // Email settings
-    public EmailPriority Priority { get; private set; }
     public DateTime? ScheduledDelivery { get; private set; }
     public List<EmailAttachment> Attachments { get; private set; }
 
@@ -60,7 +59,6 @@ public class EmailNotificationEvent : IBaseIntegrationEvent
         string subject,
         string body,
         bool isHtmlContent = true,
-        EmailPriority? priority = null,
         IntegrationDeliveryMode deliveryMode = IntegrationDeliveryMode.BestEffort,
         string? reportId = null,
         string? workflowType = null,
@@ -84,7 +82,6 @@ public class EmailNotificationEvent : IBaseIntegrationEvent
         Subject = subject ?? throw new ArgumentNullException(nameof(subject));
         Body = body ?? throw new ArgumentNullException(nameof(body));
         IsHtmlContent = isHtmlContent;
-        Priority = priority ?? EmailPriority.Normal;
         DeliveryMode = deliveryMode;
         WorkflowType = workflowType;
         RelatedEntityType = relatedEntityType;

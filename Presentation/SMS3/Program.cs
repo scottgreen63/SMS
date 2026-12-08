@@ -80,6 +80,7 @@ public class Program
 
         // ?? INFRASTRUCTURE SERVICES also includes AddHttpContextAccessor() registration
         builder.Services.AddInfrastructureServices(builder.Configuration);
+        builder.Services.Configure<SecurityHeadersOptions>(builder.Configuration.GetSection(SecurityHeadersOptions.SectionName));
 
         // Initialize SQL-driven organization smart-enum values at startup
         using (var preloadScope = builder.Services.BuildServiceProvider().CreateScope())

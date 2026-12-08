@@ -95,8 +95,8 @@ public class EmailNotificationEventHandler : BaseIntegrationEventHandler<EmailNo
             var enforceGroupContactOnlyForTo = !ShouldAllowDirectToRecipients(integrationEvent);
             await ResolveGroupContactRecipientsAsync(integrationEvent, cancellationToken, enforceGroupContactOnlyForTo);
 
-            _logger.LogApplicationInformation("[EMAIL HANDLER] Processing email notification: '{Subject}' to {RecipientCount} recipients (Priority: {Priority}) - UseSimulation: {UseSimulation}",
-                integrationEvent.Subject, integrationEvent.ToRecipients.Count, integrationEvent.Priority, _useSimulation);
+            _logger.LogApplicationInformation("[EMAIL HANDLER] Processing email notification: '{Subject}' to {RecipientCount} recipients - UseSimulation: {UseSimulation}",
+                integrationEvent.Subject, integrationEvent.ToRecipients.Count, _useSimulation);
 
             // Validate email event before processing
             var validationResult = ValidateEmailEvent(integrationEvent);
@@ -200,8 +200,8 @@ public class EmailNotificationEventHandler : BaseIntegrationEventHandler<EmailNo
                 emailEvent.Subject, emailEvent.ToRecipients.Count, filePath);
 
             // Also log key details to console for immediate feedback
-            _logger.LogApplicationInformation("[EMAIL SIM] Email Details: To: {Recipients} | Subject: {Subject} | Priority: {Priority}", 
-                string.Join(", ", emailEvent.ToRecipients), emailEvent.Subject, emailEvent.Priority);
+            _logger.LogApplicationInformation("[EMAIL SIM] Email Details: To: {Recipients} | Subject: {Subject}", 
+                string.Join(", ", emailEvent.ToRecipients), emailEvent.Subject);
 
             _logger.LogApplicationInformation("[EMAIL SIM] File written successfully: {FileName} ({FileSize} bytes)", 
                 Path.GetFileName(filePath), emlContent.Length);
@@ -235,18 +235,6 @@ public class EmailNotificationEventHandler : BaseIntegrationEventHandler<EmailNo
         content.AppendLine($"Subject: {emailEvent.Subject}");
         content.AppendLine($"Date: {emailEvent.OccurredOn:R}"); // RFC 1123 date format
         content.AppendLine($"Message-ID: <{emailEvent.EventId}@sms.pdxairport.com>");
-
-        // Priority header
-        var priority = "3 (Normal)";
-        if (emailEvent.Priority == EmailPriority.Low)
-        {
-            priority = "5 (Lowest)";
-        }
-        else if (emailEvent.Priority == EmailPriority.High || emailEvent.Priority == EmailPriority.Urgent)
-        {
-            priority = "1 (Highest)";
-        }
-        content.AppendLine($"X-Priority: {priority}");
 
         // SMS-specific headers for tracking
         content.AppendLine($"X-SMS-Event-ID: {emailEvent.EventId}");

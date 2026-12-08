@@ -15,8 +15,6 @@ namespace SMS3.Components.Pages.SMSRiskManagement;
 
 public partial class ReportValidation : ComponentBase
 {
-    private const string InvestigationNotificationGroupCode = "AG-0006";
-
     [Parameter] public string ReportId { get; set; } = "";
 
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
@@ -276,7 +274,19 @@ public partial class ReportValidation : ComponentBase
     {
         try
         {
-            var usersQuery = new GetUsersByApplicationGroupCodeQuery("AG-0007");
+            var assessorsGroupCode = _configuration.GetRiskAssessorsGroupCode();
+            if (string.IsNullOrWhiteSpace(assessorsGroupCode))
+            {
+                _logger.LogWarning("ApplicationGroups:RiskAssessorsGroup is not configured. Lead assessor options cannot be populated.");
+                LeadAssessorOptions = new List<DropdownOption>
+                {
+                    new DropdownOption { Value = "", Text = "" }
+                };
+
+                return;
+            }
+
+            var usersQuery = new GetUsersByApplicationGroupCodeQuery(assessorsGroupCode);
             var usersResult = await _mediator.SendAsync(usersQuery, CancellationToken.None);
             if (usersResult.IsSuccess)
             {
@@ -312,7 +322,19 @@ public partial class ReportValidation : ComponentBase
     {
         try
         {
-            var usersQuery = new GetUsersByApplicationGroupCodeQuery("AG-0006");
+            var investigatorsGroupCode = _configuration.GetInvestigatorsGroupCode();
+            if (string.IsNullOrWhiteSpace(investigatorsGroupCode))
+            {
+                _logger.LogWarning("ApplicationGroups:InvestigatorsGroup is not configured. Lead investigator options cannot be populated.");
+                LeadInvestigatorOptions = new List<DropdownOption>
+                {
+                    new DropdownOption { Value = "", Text = "" }
+                };
+
+                return;
+            }
+
+            var usersQuery = new GetUsersByApplicationGroupCodeQuery(investigatorsGroupCode);
             var usersResult = await _mediator.SendAsync(usersQuery, CancellationToken.None);
             if (usersResult.IsSuccess)
             {
@@ -777,7 +799,6 @@ public partial class ReportValidation : ComponentBase
                 subject: subject,
                 body: body,
                 isHtmlContent: true,
-                priority: EmailPriority.High,
                 reportId: ReportId,
                 workflowType: "InvestigationCreatedFromValidation",
                 relatedEntityType: "Investigation",
@@ -842,7 +863,15 @@ public partial class ReportValidation : ComponentBase
 
         if (configuredGroups.Count == 0)
         {
-            configuredGroups.Add(InvestigationNotificationGroupCode);
+            var investigatorsGroupCode = _configuration.GetInvestigatorsGroupCode();
+            if (!string.IsNullOrWhiteSpace(investigatorsGroupCode))
+            {
+                configuredGroups.Add(investigatorsGroupCode);
+            }
+            else
+            {
+                _logger.LogWarning("NotificationEvents:InvestigationCreatedFromValidation:Recipients:Groups and ApplicationGroups:InvestigatorsGroup are not configured.");
+            }
         }
 
         var recipientTokens = new List<string>(configuredGroups);

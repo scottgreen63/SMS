@@ -15,6 +15,7 @@ using SMS_Domain.Events;
 
 using SMS3.Api.Models;
 using SMS3.Configuration;
+using SMS3.Configuration.Extensions;
 using SMS3.Hubs.Contracts;
 
 using System.Net;
@@ -45,6 +46,8 @@ namespace SMS3.Api.Services
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IConfiguration _configuration;
         private readonly ILogger<PDXSMSApiService> _logger;
+
+        private long _maxFileUploadSizeBytes => _configuration.GetMaxFileUploadSizeBytes();
 
         public PDXSMSApiService(
             IBaseMediator mediator,
@@ -516,14 +519,6 @@ namespace SMS3.Api.Services
                             continue;
                         }
 
-                        // Check file size (10MB limit)
-                        if (fileData.Length > 10 * 1024 * 1024)
-                        {
-                            _logger.LogWarning("File too large (>10MB): {FileName}", attachment.FileName);
-                            failedFiles++;
-                            continue;
-                        }
-
                         storageType = "Database";
                         fileSizeBytes = fileData.Length;
                     }
@@ -572,6 +567,20 @@ namespace SMS3.Api.Services
                         }
 
                         fileSizeBytes = await TryGetFileSizeBytesFromUriAsync(normalizedFileUri);
+                    }
+
+                    if (!_configuration.IsFileExtensionAllowed(effectiveFileName))
+                    {
+                        _logger.LogWarning("Attachment rejected by configured extension policy: {FileName}", effectiveFileName);
+                        failedFiles++;
+                        continue;
+                    }
+
+                    if (fileSizeBytes > _maxFileUploadSizeBytes)
+                    {
+                        _logger.LogWarning("Attachment exceeds configured file size limit ({FileSizeBytes} > {MaxFileUploadSizeBytes}): {FileName}", fileSizeBytes, _maxFileUploadSizeBytes, attachment.FileName);
+                        failedFiles++;
+                        continue;
                     }
 
                     // Create hazard file entity
@@ -802,7 +811,6 @@ namespace SMS3.Api.Services
                 subject: subject,
                 body: body,
                 isHtmlContent: true,
-                priority: EmailPriority.Normal,
                 reportId: createdHazard.ReportCode,
                 workflowType: "HazardSubmissionNotification",
                 relatedEntityType: "Report",
@@ -901,7 +909,6 @@ namespace SMS3.Api.Services
                 subject: subject,
                 body: body,
                 isHtmlContent: true,
-                priority: EmailPriority.High,
                 reportId: createdHazard.ReportCode,
                 workflowType: "HazardSubmissionStatusEscalation",
                 relatedEntityType: "Report",

@@ -187,7 +187,7 @@
                     </Template>
                 </RadzenDataGridColumn>
 
-                <RadzenDataGridColumn TItem="QueuedEvent" Property="Priority" Title="Priority" Width="100px" Sortable="true">
+                <RadzenDataGridColumn TItem="QueuedEvent" Property="Priority" Title="Queue Priority" Width="130px" Sortable="true">
                     <Template Context="queuedEvent">
                         <RadzenBadge BadgeStyle="@GetPriorityBadgeStyle(queuedEvent.Priority)" 
                                     Text="@queuedEvent.Priority.ToString()" />

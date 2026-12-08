@@ -210,6 +210,8 @@
                                     <UploadFileSection AttachedFiles="@AttachedFiles"
                                                        HasMissingFileDescriptions="@HasMissingFileDescriptions"
                                                        MissingDescriptionMessage="Each attached file requires a description before adding/updating the hazard."
+                                                       MaxFileSize="@_maxFileUploadSizeForPicker"
+                                                       MaxFileSizeDisplay="@_maxFileUploadSizeDisplay"
                                                        OnInputFileChange="@OnInputFileChange"
                                                        OnRemoveFile="@RemoveFile"
                                                        OnClearAllFiles="@ClearAllFiles" />

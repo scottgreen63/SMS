@@ -91,17 +91,8 @@ public partial class EventBusQueueManager
         }
 
         var reportIdentifier = GetEventReportIdentifier(queuedEvent);
-        var hazardTitle = GetHazardTitleFromEventData(queuedEvent.EventData);
         var emailType = GetEmailTypeFromEventData(queuedEvent.EventData);
         var channelDisplayName = GetEmailChannelDisplayName();
-
-        if (string.IsNullOrWhiteSpace(hazardTitle)
-            && !string.IsNullOrWhiteSpace(reportIdentifier)
-            && _hazardTitleByReportId.TryGetValue(reportIdentifier.Trim(), out var cachedHazardTitle)
-            && !string.IsNullOrWhiteSpace(cachedHazardTitle))
-        {
-            hazardTitle = cachedHazardTitle;
-        }
 
         var suffixParts = new List<string>();
 
@@ -110,19 +101,21 @@ public partial class EventBusQueueManager
             suffixParts.Add(reportIdentifier.Trim());
         }
 
-        if (!string.IsNullOrWhiteSpace(hazardTitle))
-        {
-            var normalizedHazardTitle = hazardTitle.Trim();
-            if (!IsPriorityDisplayToken(normalizedHazardTitle)
-                && !IsSuppressedEmailDisplayToken(normalizedHazardTitle))
-            {
-                suffixParts.Add(normalizedHazardTitle);
-            }
-        }
-
         if (!string.IsNullOrWhiteSpace(emailType))
         {
             suffixParts.Add(emailType.Trim());
+
+            var mitigationTimingDisplay = GetMitigationTargetDateTimingDisplay(queuedEvent.EventData);
+            if (!string.IsNullOrWhiteSpace(mitigationTimingDisplay))
+            {
+                suffixParts.Add(mitigationTimingDisplay);
+            }
+
+            var statusEscalationTimingDisplay = GetHazardSubmissionStatusEscalationTimingDisplay(queuedEvent.EventData);
+            if (!string.IsNullOrWhiteSpace(statusEscalationTimingDisplay))
+            {
+                suffixParts.Add(statusEscalationTimingDisplay);
+            }
         }
 
         var queuedBy = queuedEvent.QueuedBy?.Trim() ?? string.Empty;
@@ -167,6 +160,256 @@ public partial class EventBusQueueManager
         }
     }
 
+    private string GetMitigationTargetDateTimingDisplay(string? eventData)
+    {
+        if (string.IsNullOrWhiteSpace(eventData))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(eventData);
+            var root = doc.RootElement;
+
+            var workflowType = FirstString(root, "WorkflowType", "workflowType");
+            if (!string.Equals(workflowType, "MitigationTargetDateNotification", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Empty;
+            }
+
+            var timingAlert = GetMitigationTimingAlert(root);
+            var daysInAdvance = _configuration.GetValue<int?>("NotificationEvents:MitigationTargetDateNotification:Schedule:DaysInAdvance") ?? 14;
+            var hoursBefore = _configuration.GetValue<int?>("NotificationEvents:MitigationTargetDateNotification:Schedule:HoursBefore") ?? 24;
+            var relativeTiming = GetMitigationRelativeTimingDisplay(root);
+
+            var windowLabel = string.Empty;
+
+            if (string.Equals(timingAlert, "DUEINADVANCEWINDOW", StringComparison.OrdinalIgnoreCase))
+            {
+                windowLabel = $"{daysInAdvance} Day Window";
+            }
+            else if (string.Equals(timingAlert, "DUEINFINALWINDOW", StringComparison.OrdinalIgnoreCase))
+            {
+                windowLabel = $"{hoursBefore} Hour Window";
+            }
+            else if (string.Equals(timingAlert, "OVERDUE", StringComparison.OrdinalIgnoreCase))
+            {
+                windowLabel = "Overdue";
+            }
+
+            if (string.IsNullOrWhiteSpace(windowLabel))
+            {
+                return relativeTiming;
+            }
+
+            if (string.IsNullOrWhiteSpace(relativeTiming))
+            {
+                return windowLabel;
+            }
+
+            return $"{windowLabel} ({relativeTiming})";
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private static string GetMitigationRelativeTimingDisplay(System.Text.Json.JsonElement root)
+    {
+        var targetDateRaw = GetMitigationTargetDateRaw(root);
+        if (string.IsNullOrWhiteSpace(targetDateRaw)
+            || !DateTime.TryParse(targetDateRaw, out var targetDate))
+        {
+            return string.Empty;
+        }
+
+        var now = DateTime.Now;
+        var delta = targetDate - now;
+
+        if (delta.TotalHours < 0)
+        {
+            var overdueSpan = now - targetDate;
+            if (overdueSpan.TotalHours < 24)
+            {
+                var overdueHours = Math.Max(1, (int)Math.Ceiling(overdueSpan.TotalHours));
+                return $"{FormatCount(overdueHours, "Hour")} Overdue";
+            }
+
+            var overdueDays = Math.Max(1, (int)Math.Ceiling(overdueSpan.TotalDays));
+            return $"{FormatCount(overdueDays, "Day")} Overdue";
+        }
+
+        if (delta.TotalHours <= 24)
+        {
+            var hoursUntil = Math.Max(1, (int)Math.Ceiling(delta.TotalHours));
+            return $"{FormatCount(hoursUntil, "Hour")} Until Target";
+        }
+
+        var daysUntil = Math.Max(1, (int)Math.Ceiling(delta.TotalDays));
+        return $"{FormatCount(daysUntil, "Day")} Until Target";
+    }
+
+    private string GetHazardSubmissionStatusEscalationTimingDisplay(string? eventData)
+    {
+        if (string.IsNullOrWhiteSpace(eventData))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(eventData);
+            var root = doc.RootElement;
+            var workflowType = FirstString(root, "WorkflowType", "workflowType");
+            if (!string.Equals(workflowType, "HazardSubmissionStatusEscalation", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Empty;
+            }
+
+            var thresholdHours = _configuration.GetValue<int?>("NotificationEvents:HazardSubmissionStatusEscalation:Schedule:StatusEscalationThresholdHours") ?? 48;
+            var thresholdLabel = $"{FormatCount(thresholdHours, "Hour")} Without Action";
+            var relativeTiming = GetStatusEscalationRelativeTimingDisplay(root);
+
+            if (string.IsNullOrWhiteSpace(relativeTiming))
+            {
+                return thresholdLabel;
+            }
+
+            return $"{thresholdLabel} ({relativeTiming})";
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private static string GetStatusEscalationRelativeTimingDisplay(System.Text.Json.JsonElement root)
+    {
+        var dueRaw = GetStatusEscalationDueRaw(root);
+        if (string.IsNullOrWhiteSpace(dueRaw)
+            || !DateTimeOffset.TryParse(dueRaw, out var dueAt))
+        {
+            return string.Empty;
+        }
+
+        var dueLocal = dueAt.ToLocalTime();
+        var now = DateTimeOffset.Now;
+
+        if (now >= dueLocal)
+        {
+            return FormatElapsedThresholdTiming(now - dueLocal, "Past Threshold");
+        }
+
+        return FormatElapsedThresholdTiming(dueLocal - now, "Until Threshold");
+    }
+
+    private static string FormatElapsedThresholdTiming(TimeSpan duration, string suffix)
+    {
+        if (duration.TotalHours < 24)
+        {
+            var hours = Math.Max(1, (int)Math.Ceiling(duration.TotalHours));
+            return $"{FormatCount(hours, "Hour")} {suffix}";
+        }
+
+        var days = Math.Max(1, (int)Math.Floor(duration.TotalDays));
+        var remainingHours = Math.Max(0, (int)Math.Ceiling(duration.TotalHours - (days * 24)));
+
+        if (remainingHours == 0)
+        {
+            return $"{FormatCount(days, "Day")} {suffix}";
+        }
+
+        return $"{FormatCount(days, "Day")} {FormatCount(remainingHours, "Hour")} {suffix}";
+    }
+
+    private static string GetMitigationTargetDateRaw(System.Text.Json.JsonElement root)
+    {
+        var targetDate = FirstString(root, "TargetDate", "targetDate");
+        if (!string.IsNullOrWhiteSpace(targetDate))
+        {
+            return targetDate;
+        }
+
+        if (TryGetObject(root, "EmailMetadata", out var emailMetadata)
+            || TryGetObject(root, "emailMetadata", out emailMetadata))
+        {
+            targetDate = FirstString(emailMetadata, "TargetDate", "targetDate");
+            if (!string.IsNullOrWhiteSpace(targetDate))
+            {
+                return targetDate;
+            }
+        }
+
+        return string.Empty;
+    }
+
+    private static string GetStatusEscalationDueRaw(System.Text.Json.JsonElement root)
+    {
+        var statusCheckDue = FirstString(root, "StatusCheckDue", "statusCheckDue");
+        if (!string.IsNullOrWhiteSpace(statusCheckDue))
+        {
+            return statusCheckDue;
+        }
+
+        if (TryGetObject(root, "EmailMetadata", out var emailMetadata)
+            || TryGetObject(root, "emailMetadata", out emailMetadata))
+        {
+            statusCheckDue = FirstString(emailMetadata, "StatusCheckDue", "statusCheckDue");
+            if (!string.IsNullOrWhiteSpace(statusCheckDue))
+            {
+                return statusCheckDue;
+            }
+        }
+
+        return string.Empty;
+    }
+
+    private static string FormatCount(int count, string unit)
+    {
+        return count == 1
+            ? $"1 {unit}"
+            : $"{count} {unit}s";
+    }
+
+    private static string GetMitigationTimingAlert(System.Text.Json.JsonElement root)
+    {
+        var timingAlert = FirstString(root, "TimingAlert", "timingAlert");
+        if (!string.IsNullOrWhiteSpace(timingAlert))
+        {
+            return timingAlert;
+        }
+
+        if (TryGetObject(root, "EmailMetadata", out var emailMetadata)
+            || TryGetObject(root, "emailMetadata", out emailMetadata))
+        {
+            timingAlert = FirstString(emailMetadata, "TimingAlert", "timingAlert");
+            if (!string.IsNullOrWhiteSpace(timingAlert))
+            {
+                return timingAlert;
+            }
+        }
+
+        var subject = FirstString(root, "Subject", "subject");
+        if (subject.Contains("Past Target Date", StringComparison.OrdinalIgnoreCase))
+        {
+            return "OVERDUE";
+        }
+
+        if (subject.Contains("24 Hour", StringComparison.OrdinalIgnoreCase))
+        {
+            return "DUEINFINALWINDOW";
+        }
+
+        if (subject.Contains("14 Day", StringComparison.OrdinalIgnoreCase))
+        {
+            return "DUEINADVANCEWINDOW";
+        }
+
+        return string.Empty;
+    }
+
     private string GetEmailTypeFromEventData(string eventData)
     {
         if (string.IsNullOrWhiteSpace(eventData))
@@ -185,7 +428,7 @@ public partial class EventBusQueueManager
                 var configuredName = _configuration.GetValue<string>($"NotificationEvents:{notificationType}:Name");
                 if (!string.IsNullOrWhiteSpace(configuredName))
                 {
-                    return StripPriorityPrefix(configuredName.Trim());
+                    return configuredName.Trim();
                 }
             }
 
@@ -202,7 +445,7 @@ public partial class EventBusQueueManager
                 label = label[..colonIndex].Trim();
             }
 
-            return StripPriorityPrefix(label);
+            return label;
         }
         catch
         {
@@ -210,56 +453,31 @@ public partial class EventBusQueueManager
         }
     }
 
-    private static bool IsPriorityDisplayToken(string value)
+    private static bool TryGetObject(System.Text.Json.JsonElement element, string propertyName, out System.Text.Json.JsonElement value)
     {
-        return value.Equals("Urgent", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("Critical", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("High", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("Medium", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("Normal", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("Low", StringComparison.OrdinalIgnoreCase);
+        value = default;
+
+        if (element.ValueKind != System.Text.Json.JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, propertyName, StringComparison.OrdinalIgnoreCase)
+                && property.Value.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsSuppressedEmailDisplayToken(string value)
     {
         return value.Equals(SystemConstants.FlyPdxApiSource, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string StripPriorityPrefix(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return string.Empty;
-        }
-
-        var trimmed = value.Trim();
-        var priorityPrefixes = new[]
-        {
-            "Urgent - ",
-            "Critical - ",
-            "High - ",
-            "Medium - ",
-            "Normal - ",
-            "Low - ",
-            "Urgent: ",
-            "Critical: ",
-            "High: ",
-            "Medium: ",
-            "Normal: ",
-            "Low: "
-        };
-
-        foreach (var prefix in priorityPrefixes)
-        {
-            if (!trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            return trimmed[prefix.Length..].Trim();
-        }
-
-        return IsPriorityDisplayToken(trimmed) ? string.Empty : trimmed;
     }
 
     private string GetEmailChannelDisplayName()

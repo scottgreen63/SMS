@@ -28,10 +28,10 @@ public class RequestValidationConfiguration
     public bool EnableCsrfProtection { get; set; } = true;
 
     /// <summary>
-    /// Maximum request body size in bytes (default: 10MB)
+    /// Maximum request body size in bytes (default: 50MB)
     /// </summary>
     [Range(1024, 100 * 1024 * 1024, ErrorMessage = "Max request size must be between 1KB and 100MB")]
-    public long MaxRequestBodySize { get; set; } = 10 * 1024 * 1024; // 10MB
+    public long MaxRequestBodySize { get; set; } = 50 * 1024 * 1024; // 50MB
 
     /// <summary>
     /// Enable input sanitization for XSS prevention (default: true)
@@ -63,10 +63,10 @@ public class RequestValidationConfiguration
     public string[] AllowedFileExtensions { get; set; } = Array.Empty<string>();
 
     /// <summary>
-    /// Maximum file upload size in bytes (default: 5MB)
+    /// Maximum file upload size in bytes (default: 50MB)
     /// </summary>
     [Range(1024, 50 * 1024 * 1024, ErrorMessage = "Max file size must be between 1KB and 50MB")]
-    public long MaxFileUploadSize { get; set; } = 5 * 1024 * 1024; // 5MB
+    public long MaxFileUploadSize { get; set; } = 50 * 1024 * 1024; // 50MB
 
     /// <summary>
     /// Enable rate limiting per IP address (default: true)

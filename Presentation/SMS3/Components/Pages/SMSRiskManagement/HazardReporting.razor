@@ -487,6 +487,8 @@ else
                                     <UploadFileSection AttachedFiles="@AttachedFiles"
                                                        HasMissingFileDescriptions="@HasMissingFileDescriptions"
                                                        MissingDescriptionMessage="Each attached file requires a description before submitting the hazard report."
+                                                       MaxFileSize="@_maxFileUploadSizeForPicker"
+                                                       MaxFileSizeDisplay="@_maxFileUploadSizeDisplay"
                                                        OnInputFileChange="@OnInputFileChange"
                                                        OnViewFile="@ViewFile"
                                                        OnRemoveFile="@RemoveFile"

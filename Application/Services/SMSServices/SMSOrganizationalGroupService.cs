@@ -316,6 +316,12 @@ public sealed class SMSOrganizationalGroupService : ISMSOrganizationalGroupServi
                 return Result<bool>.Failure<bool>(DomainErrors.SMSOrganizationalGroupError.UserNotFound);
             }
 
+            if (!userResult.Value.IsActive)
+            {
+                _logger.LogApplicationWarning("Cannot assign inactive organizational user {UserCode} to group {GroupCode}", userCode, groupCode);
+                return Result<bool>.Failure<bool>(DomainErrors.BaseUserError.InactiveUser);
+            }
+
             var userAuthorityLevel = userResult.Value.EffectiveAuthorityLevel;
             var groupAuthorityLevel = groupResult.Value.EffectiveAuthorityLevel;
 

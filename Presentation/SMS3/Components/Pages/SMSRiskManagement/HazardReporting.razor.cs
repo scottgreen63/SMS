@@ -38,6 +38,10 @@ public partial class HazardReporting : ComponentBase, IDisposable
     [Inject] private IJSRuntime _jsRuntime { get; set; } = default!;
     [Inject] private NavigationManager _navigation { get; set; } = default!;
     [Inject] private IConfiguration _configuration { get; set; } = default!;
+
+    private long _maxFileUploadSizeBytes => _configuration.GetMaxFileUploadSizeBytes();
+    private int _maxFileUploadSizeForPicker => _configuration.GetMaxFileUploadSizeForRadzen();
+    private string _maxFileUploadSizeDisplay => FormatFileSize(_maxFileUploadSizeBytes);
     #endregion
 
     #region Route Parameters
@@ -1071,9 +1075,23 @@ public partial class HazardReporting : ComponentBase, IDisposable
                         continue;
                     }
 
+                    if (!_configuration.IsFileExtensionAllowed(newFile.Name))
+                    {
+                        _logger.LogWarning("Skipped file with disallowed extension: {FileName}", newFile.Name);
+                        failedFiles.Add(newFile.Name);
+                        continue;
+                    }
+
+                    if (newFile.Size > _maxFileUploadSizeBytes)
+                    {
+                        _logger.LogWarning("Skipped oversized file: {FileName} ({SizeBytes} bytes). Limit: {MaxFileUploadSizeBytes} bytes", newFile.Name, newFile.Size, _maxFileUploadSizeBytes);
+                        failedFiles.Add(newFile.Name);
+                        continue;
+                    }
+
                     // Read file data immediately to avoid JavaScript interop issues
                     byte[] fileData;
-                    using (var stream = newFile.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024))
+                    using (var stream = newFile.OpenReadStream(maxAllowedSize: _maxFileUploadSizeBytes))
                     using (var memoryStream = new MemoryStream())
                     {
                         await stream.CopyToAsync(memoryStream);
@@ -1124,7 +1142,7 @@ public partial class HazardReporting : ComponentBase, IDisposable
             }
             else if (failedFiles.Any())
             {
-                await _notificationHelper.ShowErrorAsync( $"Failed to process {failedFiles.Count} file(s). This may be due to file size limits or browser restrictions.");
+                await _notificationHelper.ShowErrorAsync($"Failed to process {failedFiles.Count} file(s). Files must be {_maxFileUploadSizeDisplay} or smaller.");
             }
 
             _logger.LogInformation("File processing completed: {Success} successful, {Failed} failed. Total queued: {Total}",successfullyProcessedFiles.Count, failedFiles.Count, AttachedFiles.Count);

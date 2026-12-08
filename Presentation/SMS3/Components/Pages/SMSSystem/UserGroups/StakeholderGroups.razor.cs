@@ -195,7 +195,7 @@ public partial class StakeholderGroups : ComponentBase, IEventReceiver, IDisposa
             var usersQuery = new GetAllSMSStakeholderUsersQuery();
             var usersResult = await Mediator.SendAsync(usersQuery, CancellationToken.None);
             SMSStakeholderUsers = usersResult.IsSuccess ?
-                usersResult.Value?.ToList() ?? new List<SMSStakeholderUser>() :
+                usersResult.Value?.Where(u => u.IsActive).ToList() ?? new List<SMSStakeholderUser>() :
                 new List<SMSStakeholderUser>();
 
             CompanyOptions = SMSCompany.GetAllValuesList()
@@ -893,6 +893,7 @@ public partial class StakeholderGroups : ComponentBase, IEventReceiver, IDisposa
 
             AvailableUsers = SMSStakeholderUsers
                 .Where(u => !memberCodes.Contains(u.Code))
+                .Where(u => u.IsActive)
                 .Where(u => allowedCompanies.Count == 0 || IsUserInAllowedCompany(u.Company, allowedCompanies))
                 .ToList();
 
@@ -914,7 +915,7 @@ public partial class StakeholderGroups : ComponentBase, IEventReceiver, IDisposa
 
             // For now, if the query fails, just load empty collections
             GroupMembers = new List<SMSStakeholderUser>();
-            AvailableUsers = SMSStakeholderUsers?.ToList() ?? new List<SMSStakeholderUser>();
+            AvailableUsers = SMSStakeholderUsers?.Where(u => u.IsActive).ToList() ?? new List<SMSStakeholderUser>();
             GroupMemberCounts[groupCode] = 0;
         }
     }

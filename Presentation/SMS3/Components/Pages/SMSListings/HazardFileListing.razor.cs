@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Text;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.Extensions.Configuration;
 
 using SMS_Domain.Entities;
 using SMS_Domain.Events;
@@ -20,6 +21,7 @@ using SMS_Domain.ValueObjects;
 using SMS_Shared.Configuration;
 
 using SMS3.Configuration;
+using SMS3.Configuration.Extensions;
 using SMS3.Components.Shared;
 using SMS3.Components.Shared.UIHelpers;
 using SMS3.Hubs.Contracts;
@@ -42,6 +44,7 @@ public partial class HazardFileListing : ComponentBase, IEventReceiver, IDisposa
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
+    [Inject] private IConfiguration _configuration { get; set; } = default!;
     #endregion
 
     #region Properties
@@ -80,6 +83,11 @@ public partial class HazardFileListing : ComponentBase, IEventReceiver, IDisposa
     private string _newFileContentType = string.Empty;
     private byte[]? _newFileData;
     private long _newFileSizeBytes;
+    private long _maxFileUploadSizeBytes => _configuration.GetMaxFileUploadSizeBytes();
+    private int _maxFileUploadSizeForRadzen => _configuration.GetMaxFileUploadSizeForRadzen();
+    private string _maxFileUploadSizeDisplay => FormatFileSize(_maxFileUploadSizeBytes);
+    private string _acceptedFileExtensions => _configuration.GetAcceptedFileExtensions();
+    private string _allowedFileTypesDisplay => _configuration.GetAllowedFileExtensionsDisplay();
     private readonly HashSet<string> _lockedRecordKeys = new(StringComparer.OrdinalIgnoreCase);
     private string _activeRecordLockKey = string.Empty;
     private string _activeReportCode = string.Empty;
@@ -374,8 +382,20 @@ public partial class HazardFileListing : ComponentBase, IEventReceiver, IDisposa
 
         try
         {
+            if (!_configuration.IsFileExtensionAllowed(selectedFile.Name))
+            {
+                await ShowErrorAsyncNotification($"File type for '{selectedFile.Name}' is not allowed by configuration policy.");
+                return;
+            }
+
+            if (selectedFile.Size > _maxFileUploadSizeBytes)
+            {
+                await ShowErrorAsyncNotification($"File '{selectedFile.Name}' exceeds the {_maxFileUploadSizeDisplay} limit.");
+                return;
+            }
+
             byte[] fileData;
-            await using (var stream = selectedFile.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024))
+            await using (var stream = selectedFile.OpenReadStream(maxAllowedSize: _maxFileUploadSizeBytes))
             await using (var memoryStream = new MemoryStream())
             {
                 await stream.CopyToAsync(memoryStream);

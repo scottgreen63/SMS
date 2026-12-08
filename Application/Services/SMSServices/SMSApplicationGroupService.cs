@@ -316,6 +316,12 @@ public sealed class SMSApplicationGroupService : ISMSApplicationGroupService
                 return Result<bool>.Failure<bool>(DomainErrors.SMSApplicationGroupError.UserNotFound);
             }
 
+            if (!userResult.Value.IsActive)
+            {
+                _logger.LogApplicationWarning("Cannot assign inactive application user {UserCode} to group {GroupCode}", userCode, groupCode);
+                return Result<bool>.Failure<bool>(DomainErrors.BaseUserError.InactiveUser);
+            }
+
             var allowedCompaniesResult = await _dataService.GetAllowedCompaniesByGroupCodeAsync(groupCode, ct).ConfigureAwait(false);
             if (allowedCompaniesResult.IsFailure)
             {

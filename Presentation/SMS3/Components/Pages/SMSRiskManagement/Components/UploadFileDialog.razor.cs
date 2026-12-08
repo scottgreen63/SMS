@@ -1,6 +1,8 @@
 using SMS3.Components.Shared.UIHelpers;
 using SMS3.Components.Pages.SMSRiskManagement.Models;
 using SMS3.Configuration;
+using SMS3.Configuration.Extensions;
+using Microsoft.Extensions.Configuration;
 
 namespace SMS3.Components.Pages.SMSRiskManagement.Components;
 
@@ -12,6 +14,7 @@ public partial class UploadFileDialog : ComponentBase
     [Inject] private ILogger<UploadFileDialog> Logger { get; set; } = default!;
     [Inject] private DialogService DialogService { get; set; } = default!;
     [Inject] private ISMSSessionService SessionService { get; set; } = default!;
+    [Inject] private IConfiguration Configuration { get; set; } = default!;
     #endregion
 
     #region Parameters
@@ -38,6 +41,9 @@ public partial class UploadFileDialog : ComponentBase
 
     #region Computed Properties
     private long _totalSize => AttachedFiles.Sum(f => f.Size);
+    private long _maxFileUploadSizeBytes => Configuration.GetMaxFileUploadSizeBytes();
+    private int _maxFileUploadSizeForPicker => Configuration.GetMaxFileUploadSizeForRadzen();
+    private string _maxFileUploadSizeDisplay => FormatFileSize(_maxFileUploadSizeBytes);
 
     private string GetTotalSizeDisplay() => FormatFileSize(_totalSize);
     #endregion
@@ -94,18 +100,26 @@ public partial class UploadFileDialog : ComponentBase
                         continue;
                     }
 
-                    // Check file size (10MB limit to match HazardReporting)
-                    if (newFile.Size > 10 * 1024 * 1024)
+                    if (!Configuration.IsFileExtensionAllowed(newFile.Name))
                     {
-                        Logger.LogWarning("File {FileName} exceeds 10MB limit", newFile.Name);
-                        await NotificationHelper.ShowWarningAsync($"File '{newFile.Name}' exceeds 10MB limit and will be skipped");
+                        Logger.LogWarning("File {FileName} rejected by configured extension policy", newFile.Name);
+                        await NotificationHelper.ShowWarningAsync($"File '{newFile.Name}' is not an allowed file type and will be skipped");
+                        failedFiles.Add(newFile.Name);
+                        continue;
+                    }
+
+                    // Check file size limit from configuration
+                    if (newFile.Size > _maxFileUploadSizeBytes)
+                    {
+                        Logger.LogWarning("File {FileName} exceeds configured size limit of {MaxFileUploadSizeBytes} bytes", newFile.Name, _maxFileUploadSizeBytes);
+                        await NotificationHelper.ShowWarningAsync($"File '{newFile.Name}' exceeds the {_maxFileUploadSizeDisplay} limit and will be skipped");
                         failedFiles.Add(newFile.Name);
                         continue;
                     }
 
                     // Read file data immediately to avoid JavaScript interop issues
                     byte[] fileData;
-                    using (var stream = newFile.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024))
+                    using (var stream = newFile.OpenReadStream(maxAllowedSize: _maxFileUploadSizeBytes))
                     using (var memoryStream = new MemoryStream())
                     {
                         await stream.CopyToAsync(memoryStream);

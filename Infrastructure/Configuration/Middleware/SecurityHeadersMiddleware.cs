@@ -20,6 +20,7 @@
 //-----------------------------------------------------------------------
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
 
 namespace SMS_Infrastructure.Configuration.Middleware
 {
@@ -31,11 +32,16 @@ namespace SMS_Infrastructure.Configuration.Middleware
     {
         private readonly RequestDelegate _next;
         private readonly ILogger<SecurityHeadersMiddleware> _logger;
+        private readonly SecurityHeadersOptions _options;
 
-        public SecurityHeadersMiddleware(RequestDelegate next, ILogger<SecurityHeadersMiddleware> logger)
+        public SecurityHeadersMiddleware(
+            RequestDelegate next,
+            ILogger<SecurityHeadersMiddleware> logger,
+            IOptions<SecurityHeadersOptions> options)
         {
             _next = next;
             _logger = logger;
+            _options = options.Value ?? new SecurityHeadersOptions();
         }
 
         public async Task InvokeAsync(HttpContext context)
@@ -49,6 +55,11 @@ namespace SMS_Infrastructure.Configuration.Middleware
 
         private void AddSecurityHeaders(HttpContext context)
         {
+            if (!_options.Enabled)
+            {
+                return;
+            }
+
             var response = context.Response;
             var request = context.Request;
 
@@ -57,68 +68,72 @@ namespace SMS_Infrastructure.Configuration.Middleware
                 // Only add headers if they haven't been set already
                 if (!response.Headers.ContainsKey("X-Frame-Options"))
                 {
-                    // ?? PRODUCTION FIX: Allow same-origin frames instead of DENY for IIS compatibility
-                    // DENY was causing Chrome security errors in production IIS deployment
-                    response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+                    response.Headers["X-Frame-Options"] = _options.FrameOptions;
                 }
 
                 if (!response.Headers.ContainsKey("X-Content-Type-Options"))
                 {
-                    // Prevents MIME type sniffing attacks
-                    response.Headers["X-Content-Type-Options"] = "nosniff";
+                    response.Headers["X-Content-Type-Options"] = _options.ContentTypeOptions;
                 }
 
                 if (!response.Headers.ContainsKey("X-XSS-Protection"))
                 {
-                    // Enables browser's built-in XSS protection (legacy browsers)
-                    response.Headers["X-XSS-Protection"] = "1; mode=block";
+                    response.Headers["X-XSS-Protection"] = _options.XssProtection;
                 }
 
                 if (!response.Headers.ContainsKey("Referrer-Policy"))
                 {
-                    // Controls how much referrer information is included with requests
-                    response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+                    response.Headers["Referrer-Policy"] = _options.ReferrerPolicy;
                 }
 
-                if (!response.Headers.ContainsKey("Content-Security-Policy"))
+                if (_options.ContentSecurityPolicy.Enabled)
                 {
-                    // Content Security Policy - Blazor Server optimized
-                    var csp = BuildContentSecurityPolicy(request);
-                    response.Headers["Content-Security-Policy"] = csp;
+                    var cspHeaderName = _options.ContentSecurityPolicy.ReportOnly
+                        ? "Content-Security-Policy-Report-Only"
+                        : "Content-Security-Policy";
+
+                    if (!response.Headers.ContainsKey(cspHeaderName))
+                    {
+                        var csp = BuildContentSecurityPolicy(request);
+                        response.Headers[cspHeaderName] = csp;
+                    }
                 }
 
                 if (!response.Headers.ContainsKey("Permissions-Policy"))
                 {
-                    // Permissions Policy - restricts access to browser features (updated with valid features)
-                    response.Headers["Permissions-Policy"] = 
-                        "camera=(), microphone=(), payment=(), usb=(), geolocation=(), gyroscope=(), magnetometer=(), midi=()";
+                    response.Headers["Permissions-Policy"] = _options.PermissionsPolicy;
                 }
 
                 // Add Strict-Transport-Security for HTTPS requests
-                if (request.IsHttps && !response.Headers.ContainsKey("Strict-Transport-Security"))
+                if (_options.EnableHSTS && request.IsHttps && !response.Headers.ContainsKey("Strict-Transport-Security"))
                 {
-                    response.Headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+                    var hstsValue = _options.HSTSIncludeSubDomains
+                        ? $"max-age={_options.HSTSMaxAge}; includeSubDomains"
+                        : $"max-age={_options.HSTSMaxAge}";
+                    response.Headers["Strict-Transport-Security"] = hstsValue;
                 }
 
                 // Cross-Origin policies for API endpoints
-                if (request.Path.StartsWithSegments("/api"))
+                if (_options.EnableApiCrossOriginPolicies && request.Path.StartsWithSegments("/api"))
                 {
                     if (!response.Headers.ContainsKey("Cross-Origin-Embedder-Policy"))
                     {
-                        response.Headers["Cross-Origin-Embedder-Policy"] = "require-corp";
+                        response.Headers["Cross-Origin-Embedder-Policy"] = _options.CrossOriginEmbedderPolicy;
                     }
 
                     if (!response.Headers.ContainsKey("Cross-Origin-Opener-Policy"))
                     {
-                        response.Headers["Cross-Origin-Opener-Policy"] = "same-origin";
+                        response.Headers["Cross-Origin-Opener-Policy"] = _options.CrossOriginOpenerPolicy;
                     }
                 }
 
-                // Log security headers application (debug level to avoid spam)
-                _logger.LogInfrastructureDebug("Security headers applied to {Method} {Path} from {RemoteIP}", 
-                    request.Method, 
-                    request.Path, 
-                    GetClientIpAddress(context));
+                if (_options.LogHeaderApplication)
+                {
+                    _logger.LogInfrastructureDebug("Security headers applied to {Method} {Path} from {RemoteIP}",
+                        request.Method,
+                        request.Path,
+                        GetClientIpAddress(context));
+                }
             }
             catch (Exception ex)
             {
@@ -134,31 +149,45 @@ namespace SMS_Infrastructure.Configuration.Middleware
         {
             var cspBuilder = new List<string>();
             var isDevMode = IsDebugEnvironment(request);
+            var allowDevSources = isDevMode && _options.ContentSecurityPolicy.AllowDevelopmentSources;
 
             // Default source policy - only allow same origin
             cspBuilder.Add("default-src 'self'");
 
             // Script sources - Blazor Server needs inline scripts and eval for SignalR
-            if (isDevMode)
+            var scriptSources = new List<string>
             {
-                // More permissive for development (includes CDNs, Browser Link, and Map services)
-                cspBuilder.Add("script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com localhost:* 127.0.0.1:* *.visualstudio.com");
-            }
-            else
+                "'self'",
+                "'unsafe-inline'",
+                "'unsafe-eval'",
+                "https://cdn.jsdelivr.net",
+                "https://cdnjs.cloudflare.com",
+                "https://unpkg.com"
+            };
+
+            if (allowDevSources)
             {
-                // Production - allow common CDNs and Map services but be more restrictive
-                cspBuilder.Add("script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com");
+                scriptSources.Add("localhost:*");
+                scriptSources.Add("127.0.0.1:*");
+                scriptSources.Add("*.visualstudio.com");
             }
 
+            scriptSources.AddRange(_options.ContentSecurityPolicy.AdditionalScriptSources);
+            cspBuilder.Add($"script-src {BuildSourceList(scriptSources)}");
+
             // Style sources - Blazor and Radzen need inline styles, plus CDNs and Map services
-            if (isDevMode)
+            var styleSources = new List<string>
             {
-                cspBuilder.Add("style-src 'self' 'unsafe-inline' data: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.googleapis.com https://unpkg.com");
-            }
-            else
-            {
-                cspBuilder.Add("style-src 'self' 'unsafe-inline' data: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.googleapis.com https://unpkg.com");
-            }
+                "'self'",
+                "'unsafe-inline'",
+                "data:",
+                "https://cdn.jsdelivr.net",
+                "https://cdnjs.cloudflare.com",
+                "https://fonts.googleapis.com",
+                "https://unpkg.com"
+            };
+            styleSources.AddRange(_options.ContentSecurityPolicy.AdditionalStyleSources);
+            cspBuilder.Add($"style-src {BuildSourceList(styleSources)}");
 
             // Font sources - support web fonts and data URIs
             cspBuilder.Add("font-src 'self' data: https://cdnjs.cloudflare.com https://fonts.gstatic.com");
@@ -167,15 +196,28 @@ namespace SMS_Infrastructure.Configuration.Middleware
             cspBuilder.Add("img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://*.arcgisonline.com https://cdn.portofportland.com https://*.portofportland.com https://unpkg.com");
 
             // Connect sources - WebSocket connections for Blazor SignalR + Map services
-            if (isDevMode)
+            var connectSources = new List<string>
             {
-                // Include Browser Link for development + Map services + Source maps
-                cspBuilder.Add("connect-src 'self' ws: wss: http://localhost:* https://localhost:* *.visualstudio.com https://cdn.jsdelivr.net https://nominatim.openstreetmap.org https://server.arcgisonline.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://unpkg.com");
-            }
-            else
+                "'self'",
+                "ws:",
+                "wss:",
+                "https://cdn.jsdelivr.net",
+                "https://nominatim.openstreetmap.org",
+                "https://server.arcgisonline.com",
+                "https://tile.openstreetmap.org",
+                "https://*.tile.openstreetmap.org",
+                "https://unpkg.com"
+            };
+
+            if (allowDevSources)
             {
-                cspBuilder.Add("connect-src 'self' ws: wss: https://cdn.jsdelivr.net https://nominatim.openstreetmap.org https://server.arcgisonline.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://unpkg.com");
+                connectSources.Add("http://localhost:*");
+                connectSources.Add("https://localhost:*");
+                connectSources.Add("*.visualstudio.com");
             }
+
+            connectSources.AddRange(_options.ContentSecurityPolicy.AdditionalConnectSources);
+            cspBuilder.Add($"connect-src {BuildSourceList(connectSources)}");
 
             // Media sources
             cspBuilder.Add("media-src 'self'");
@@ -195,7 +237,20 @@ namespace SMS_Infrastructure.Configuration.Middleware
             // Remove invalid embed-src directive (not a standard CSP directive)
             // Use object-src 'none' instead which is more secure
 
+            if (!string.IsNullOrWhiteSpace(_options.ContentSecurityPolicy.ReportUri))
+            {
+                cspBuilder.Add($"report-uri {_options.ContentSecurityPolicy.ReportUri.Trim()}");
+            }
+
             return string.Join("; ", cspBuilder);
+        }
+
+        private static string BuildSourceList(IEnumerable<string> values)
+        {
+            return string.Join(" ", values
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase));
         }
 
         /// <summary>

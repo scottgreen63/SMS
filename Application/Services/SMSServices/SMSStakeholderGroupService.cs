@@ -307,6 +307,12 @@ public sealed class SMSStakeholderGroupService : ISMSStakeholderGroupService
                 return Result<bool>.Failure<bool>(DomainErrors.SMSStakeholderGroupError.UserNotFound);
             }
 
+            if (!userResult.Value.IsActive)
+            {
+                _logger.LogApplicationWarning("Cannot assign inactive stakeholder user {UserCode} to group {GroupCode}", userCode, groupCode);
+                return Result<bool>.Failure<bool>(DomainErrors.BaseUserError.InactiveUser);
+            }
+
             var allowedCompaniesResult = await _dataService.GetAllowedCompaniesByGroupCodeAsync(groupCode.Value, ct).ConfigureAwait(false);
             if (allowedCompaniesResult.IsFailure)
             {

@@ -123,7 +123,7 @@
                         <span class="rz-button-icon-left rzi rzi-attach_file"></span>
                         <span class="rz-button-text">Attach</span>
                     </label>
-                    <InputFile id="email-attachments-input" OnChange="@AddAttachmentAsync" multiple style="display:none" />
+                    <InputFile id="email-attachments-input" OnChange="@AddAttachmentAsync" accept="@AcceptedFileExtensions" multiple style="display:none" />
                 }
 
                 @if (Model.Attachments.Any())

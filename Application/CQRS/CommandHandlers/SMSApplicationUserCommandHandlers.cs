@@ -73,11 +73,16 @@ public class CreateSMSApplicationUserCommandHandler : BaseCommandBundle, IBaseRe
 public class UpdateSMSApplicationUserCommandHandler : BaseCommandBundle, IBaseRequestHandler<UpdateSMSApplicationUserCommand, Result<SMSApplicationUser>>
 {
     private readonly ISMSApplicationUserService _applicationUserService;
+    private readonly ISMSApplicationGroupService _applicationGroupService;
     private readonly ILogger<UpdateSMSApplicationUserCommandHandler> _logger;
 
-    public UpdateSMSApplicationUserCommandHandler(ISMSApplicationUserService applicationUserService, ILogger<UpdateSMSApplicationUserCommandHandler> logger)
+    public UpdateSMSApplicationUserCommandHandler(
+        ISMSApplicationUserService applicationUserService,
+        ISMSApplicationGroupService applicationGroupService,
+        ILogger<UpdateSMSApplicationUserCommandHandler> logger)
     {
         _applicationUserService = applicationUserService ?? throw new ArgumentNullException(nameof(applicationUserService));
+        _applicationGroupService = applicationGroupService ?? throw new ArgumentNullException(nameof(applicationGroupService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -97,6 +102,21 @@ public class UpdateSMSApplicationUserCommandHandler : BaseCommandBundle, IBaseRe
 
             if (result.IsSuccess)
             {
+                if (!request.SMSApplicationUser.IsActive)
+                {
+                    var userCode = request.SMSApplicationUser.Code;
+                    var clearGroupsResult = await _applicationGroupService.ClearUserGroupsAsync(userCode, cancellationToken);
+                    if (clearGroupsResult.IsFailure)
+                    {
+                        _logger.LogApplicationError($"Failed to clear application groups for deactivated user {userCode}. Error: {clearGroupsResult.Error?.Message}",
+                            ApplicationEventIds.Error,
+                            null);
+                        return Result<SMSApplicationUser>.Failure<SMSApplicationUser>(clearGroupsResult.Error);
+                    }
+
+                    _logger.LogApplicationInformation("Cleared all application groups for deactivated user {UserCode}", userCode);
+                }
+
                 _logger.LogApplicationInformation(" Successfully updated SMS Application User with ID: {UserId}", request.SMSApplicationUser.UserId);
             }
             else
@@ -123,11 +143,16 @@ public class UpdateSMSApplicationUserCommandHandler : BaseCommandBundle, IBaseRe
 public class DeactivateSMSApplicationUserCommandHandler : BaseCommandBundle, IBaseRequestHandler<DeactivateSMSApplicationUserCommand, Result<SMSApplicationUser>>
 {
     private readonly ISMSApplicationUserService _applicationUserService;
+    private readonly ISMSApplicationGroupService _applicationGroupService;
     private readonly ILogger<DeactivateSMSApplicationUserCommandHandler> _logger;
 
-    public DeactivateSMSApplicationUserCommandHandler(ISMSApplicationUserService applicationUserService, ILogger<DeactivateSMSApplicationUserCommandHandler> logger)
+    public DeactivateSMSApplicationUserCommandHandler(
+        ISMSApplicationUserService applicationUserService,
+        ISMSApplicationGroupService applicationGroupService,
+        ILogger<DeactivateSMSApplicationUserCommandHandler> logger)
     {
         _applicationUserService = applicationUserService ?? throw new ArgumentNullException(nameof(applicationUserService));
+        _applicationGroupService = applicationGroupService ?? throw new ArgumentNullException(nameof(applicationGroupService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -152,6 +177,17 @@ public class DeactivateSMSApplicationUserCommandHandler : BaseCommandBundle, IBa
 
             if (result.IsSuccess)
             {
+                var userCode = request.SMSApplicationUser.Code;
+                var clearGroupsResult = await _applicationGroupService.ClearUserGroupsAsync(userCode, cancellationToken);
+                if (clearGroupsResult.IsFailure)
+                {
+                    _logger.LogApplicationError($"Failed to clear application groups for deactivated user {userCode}. Error: {clearGroupsResult.Error?.Message}",
+                        ApplicationEventIds.Error,
+                        null);
+                    return Result<SMSApplicationUser>.Failure<SMSApplicationUser>(clearGroupsResult.Error);
+                }
+
+                _logger.LogApplicationInformation("Cleared all application groups for deactivated user {UserCode}", userCode);
                 _logger.LogApplicationInformation(" Successfully deactivated SMS Application User with ID: {UserId}", request.SMSApplicationUser.UserId);
             }
             else
@@ -178,11 +214,16 @@ public class DeactivateSMSApplicationUserCommandHandler : BaseCommandBundle, IBa
 public class DeleteSMSApplicationUserCommandHandler : BaseCommandBundle, IBaseRequestHandler<DeleteSMSApplicationUserCommand, Result<bool>>
 {
     private readonly ISMSApplicationUserService _applicationUserService;
+    private readonly ISMSApplicationGroupService _applicationGroupService;
     private readonly ILogger<DeleteSMSApplicationUserCommandHandler> _logger;
 
-    public DeleteSMSApplicationUserCommandHandler(ISMSApplicationUserService applicationUserService, ILogger<DeleteSMSApplicationUserCommandHandler> logger)
+    public DeleteSMSApplicationUserCommandHandler(
+        ISMSApplicationUserService applicationUserService,
+        ISMSApplicationGroupService applicationGroupService,
+        ILogger<DeleteSMSApplicationUserCommandHandler> logger)
     {
         _applicationUserService = applicationUserService ?? throw new ArgumentNullException(nameof(applicationUserService));
+        _applicationGroupService = applicationGroupService ?? throw new ArgumentNullException(nameof(applicationGroupService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -202,6 +243,17 @@ public class DeleteSMSApplicationUserCommandHandler : BaseCommandBundle, IBaseRe
 
             if (result.IsSuccess)
             {
+                var userCode = (string)request.SMSApplicationUserId;
+                var clearGroupsResult = await _applicationGroupService.ClearUserGroupsAsync(userCode, cancellationToken);
+                if (clearGroupsResult.IsFailure)
+                {
+                    _logger.LogApplicationError($"Failed to clear application groups for deactivated user {userCode}. Error: {clearGroupsResult.Error?.Message}",
+                        ApplicationEventIds.Error,
+                        null);
+                    return Result<bool>.Failure<bool>(clearGroupsResult.Error);
+                }
+
+                _logger.LogApplicationInformation("Cleared all application groups for deactivated user {UserCode}", userCode);
                 _logger.LogApplicationInformation(" Successfully deleted SMS Application User with ID: {UserId}", request.SMSApplicationUserId);
             }
             else

@@ -8,12 +8,14 @@ using SMS_Domain.Events;
 using SMS_Shared.Configuration;
 
 using SMS3.Components.Shared.UIHelpers;
+using SMS3.Configuration.Extensions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Configuration;
 using Radzen.Blazor;
 using SMS_Application.Commands;
 using SMS_Domain.Entities;
@@ -36,11 +38,13 @@ public partial class AuditEvidenceDialog : ComponentBase
     [Inject] private IBaseEventBus _eventBus { get; set; } = default!;
     [Inject] private INotificationHelper _notificationHelper { get; set; } = default!;
     [Inject] private DialogService _dialogService { get; set; } = default!;
+    [Inject] private IConfiguration _configuration { get; set; } = default!;
     #endregion
 
     #region Component State
     private bool IsSubmitting { get; set; } = false;
     private EvidenceViewModel ViewModel { get; set; } = new();
+    private string _maxFileUploadSizeDisplay => FormatFileSize(_configuration.GetMaxFileUploadSizeBytes());
     #endregion
 
     #region Lifecycle Methods
@@ -270,26 +274,12 @@ public partial class AuditEvidenceDialog : ComponentBase
 
     private string GetAcceptedFileTypes()
     {
-        return ViewModel.EvidenceType switch
-        {
-            "Photo" => "image/*",
-            "Video" => "video/*",
-            "Audio" => "audio/*",
-            "Document" => ".pdf,.doc,.docx,.txt,.rtf",
-            _ => "*"
-        };
+        return _configuration.GetAcceptedFileExtensions();
     }
 
     private string GetFileFormatsDescription()
     {
-        return ViewModel.EvidenceType switch
-        {
-            "Photo" => "JPEG, PNG, GIF, BMP, WebP",
-            "Video" => "MP4, AVI, MOV, WMV, WebM",
-            "Audio" => "MP3, WAV, M4A, OGG",
-            "Document" => "PDF, Word, Text, RTF",
-            _ => "All file types"
-        };
+        return _configuration.GetAllowedFileExtensionsDisplay();
     }
 
     private string GetFileIcon()

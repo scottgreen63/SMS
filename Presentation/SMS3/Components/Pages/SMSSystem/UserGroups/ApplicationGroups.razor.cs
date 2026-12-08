@@ -198,7 +198,7 @@ public partial class ApplicationGroups : ComponentBase, IEventReceiver, IDisposa
             var usersQuery = new GetAllSMSApplicationUsersQuery();
             var usersResult = await _mediator.SendAsync(usersQuery, CancellationToken.None);
             SMSApplicationUsers = usersResult.IsSuccess ?
-                usersResult.Value?.ToList() ?? new List<SMSApplicationUser>() :
+                usersResult.Value?.Where(u => u.IsActive).ToList() ?? new List<SMSApplicationUser>() :
                 new List<SMSApplicationUser>();
 
             CompanyOptions = SMSCompany.GetAllValuesList()
@@ -871,6 +871,7 @@ public partial class ApplicationGroups : ComponentBase, IEventReceiver, IDisposa
 
             AvailableUsers = SMSApplicationUsers
                 .Where(u => !memberCodes.Contains(u.Code))
+                .Where(u => u.IsActive)
                 .Where(u => IsUserInAllowedCompany(u.Company, allowedCompanies))
                 .ToList();
 
@@ -892,7 +893,7 @@ public partial class ApplicationGroups : ComponentBase, IEventReceiver, IDisposa
 
             // For now, if the query fails, just load empty collections
             GroupMembers = new List<SMSApplicationUser>();
-            AvailableUsers = SMSApplicationUsers?.ToList() ?? new List<SMSApplicationUser>();
+            AvailableUsers = SMSApplicationUsers?.Where(u => u.IsActive).ToList() ?? new List<SMSApplicationUser>();
             GroupMemberCounts[groupCode] = 0;
         }
     }

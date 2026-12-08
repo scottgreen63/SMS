@@ -6,11 +6,13 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using SMS_Application.Interfaces;
 using SMS_Application.Services;
 using SMS_Domain.Entities;
 using SMS3.Components.Shared.UIHelpers;
+using SMS3.Configuration.Extensions;
 
 
 public class IntegratedEmailComposeBase : ComponentBase
@@ -19,6 +21,7 @@ public class IntegratedEmailComposeBase : ComponentBase
     [Inject] protected IEmailSender EmailSender { get; set; } = default!;
     [Inject] protected IOptions<SmtpEmailConfiguration> SmtpEmailOptions { get; set; } = default!;
     [Inject] protected INotificationHelper NotificationHelper { get; set; } = default!;
+    [Inject] protected IConfiguration Configuration { get; set; } = default!;
 
     [Parameter] public EmailNotification? InitialModel { get; set; }
     [Parameter] public bool PreviewOnly { get; set; }
@@ -33,6 +36,8 @@ public class IntegratedEmailComposeBase : ComponentBase
     protected string DialogTitle { get; set; } = "New message";
     protected string CcEntryText { get; set; } = string.Empty;
     private EmailNotification? _lastInitialModelReference;
+    protected long MaxFileUploadSizeBytes => Configuration.GetMaxFileUploadSizeBytes();
+    protected string AcceptedFileExtensions => Configuration.GetAcceptedFileExtensions();
 
     protected bool HasValidToRecipients => Model.To.Any(r => !string.IsNullOrWhiteSpace(r));
     protected bool IsSendBlocked => Model.HasToValidationError || !HasValidToRecipients;
@@ -249,13 +254,17 @@ public class IntegratedEmailComposeBase : ComponentBase
             return;
         }
 
-        const long maxFileSize = 25L * 1024L * 1024L;
-
         foreach (var file in e.GetMultipleFiles())
         {
             try
             {
-                await using var stream = file.OpenReadStream(maxFileSize);
+                if (!Configuration.IsFileExtensionAllowed(file.Name))
+                {
+                    await NotificationHelper.ShowWarningAsync($"Attachment skipped: {file.Name}: file type is not allowed by configuration policy.");
+                    continue;
+                }
+
+                await using var stream = file.OpenReadStream(MaxFileUploadSizeBytes);
                 using var memoryStream = new MemoryStream();
                 await stream.CopyToAsync(memoryStream);
 

@@ -60,6 +60,8 @@
                         <UploadFileSection AttachedFiles="@AttachedFiles"
                                            HasMissingFileDescriptions="@HasMissingFileDescriptions"
                                            MissingDescriptionMessage="Each attached file requires a description."
+                                           MaxFileSize="@_maxFileUploadSizeForPicker"
+                                           MaxFileSizeDisplay="@_maxFileUploadSizeDisplay"
                                            OnInputFileChange="@OnInputFileChange"
                                            OnRemoveFile="@RemoveFile"
                                            OnClearAllFiles="@ClearAllFiles"

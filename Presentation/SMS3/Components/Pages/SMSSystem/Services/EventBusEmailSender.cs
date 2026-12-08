@@ -45,7 +45,6 @@ namespace SMS3.Components.Pages.SMSSystem.Services
                 subject: notification.Subject ?? string.Empty,
                 body: notification.BodyHtml ?? string.Empty,
                 isHtmlContent: true,
-                priority: EmailPriority.Normal,
                 workflowType: "ManualComposeDialog",
                 relatedEntityType: "EmailComposeDialog",
                 ccRecipients: ccRecipients,

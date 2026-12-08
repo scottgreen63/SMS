@@ -536,6 +536,7 @@ public sealed class SMSApplicationGroupRepository : BaseRepository<SMSApplicatio
 
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmSMSApplicationGroupUserCode, userCode));
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmSMSApplicationGroupClearedBy, userCode));
+            cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmRowsAffected, 0, null));
 
             await sql.OpenAsync(ct).ConfigureAwait(false);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);

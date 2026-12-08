@@ -26,9 +26,29 @@ namespace SMS_Infrastructure.Configuration
         public bool Enabled { get; set; } = true;
 
         /// <summary>
-        /// X-Frame-Options header value (default: DENY)
+        /// X-Frame-Options header value.
         /// </summary>
-        public string FrameOptions { get; set; } = "DENY";
+        public string FrameOptions { get; set; } = "SAMEORIGIN";
+
+        /// <summary>
+        /// X-Content-Type-Options header value.
+        /// </summary>
+        public string ContentTypeOptions { get; set; } = "nosniff";
+
+        /// <summary>
+        /// X-XSS-Protection header value.
+        /// </summary>
+        public string XssProtection { get; set; } = "1; mode=block";
+
+        /// <summary>
+        /// Referrer-Policy header value.
+        /// </summary>
+        public string ReferrerPolicy { get; set; } = "strict-origin-when-cross-origin";
+
+        /// <summary>
+        /// Permissions-Policy header value.
+        /// </summary>
+        public string PermissionsPolicy { get; set; } = "camera=(), microphone=(), payment=(), usb=(), geolocation=(), gyroscope=(), magnetometer=(), midi=()";
 
         /// <summary>
         /// Content Security Policy settings
@@ -49,6 +69,26 @@ namespace SMS_Infrastructure.Configuration
         /// HSTS max-age value in seconds (default: 1 year)
         /// </summary>
         public int HSTSMaxAge { get; set; } = 31536000;
+
+        /// <summary>
+        /// Whether HSTS should include subdomains.
+        /// </summary>
+        public bool HSTSIncludeSubDomains { get; set; } = true;
+
+        /// <summary>
+        /// Whether to apply COEP/COOP headers on API routes.
+        /// </summary>
+        public bool EnableApiCrossOriginPolicies { get; set; } = true;
+
+        /// <summary>
+        /// COEP header value for API routes.
+        /// </summary>
+        public string CrossOriginEmbedderPolicy { get; set; } = "require-corp";
+
+        /// <summary>
+        /// COOP header value for API routes.
+        /// </summary>
+        public string CrossOriginOpenerPolicy { get; set; } = "same-origin";
 
         /// <summary>
         /// Whether to log security header application (default: false for performance)
@@ -90,5 +130,10 @@ namespace SMS_Infrastructure.Configuration
         /// CSP violation report URI (optional)
         /// </summary>
         public string? ReportUri { get; set; }
+
+        /// <summary>
+        /// Whether localhost/visual-studio script/connect allowances are included in development.
+        /// </summary>
+        public bool AllowDevelopmentSources { get; set; } = true;
     }
 }

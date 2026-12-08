@@ -6,6 +6,7 @@ using SMS_Domain.Entities;
 using SMS3.Components.Pages.SMSRiskManagement.Models;
 using SMS3.Components.Shared.UIHelpers;
 using SMS3.Configuration;
+using SMS3.Configuration.Extensions;
 using SMS_Shared.Common;
 
 namespace SMS3.Components.Pages.SMSRiskManagement.Components;
@@ -27,6 +28,10 @@ public partial class AddHazardDialog : ComponentBase, IDisposable
     [Inject] private IBaseMediator _mediator { get; set; } = default!;
     [Inject] private ILogger<AddHazardDialog>? _logger { get; set; }
     [Inject] private IConfiguration _configuration { get; set; } = default!;
+
+    private long _maxFileUploadSizeBytes => _configuration.GetMaxFileUploadSizeBytes();
+    private int _maxFileUploadSizeForPicker => _configuration.GetMaxFileUploadSizeForRadzen();
+    private string _maxFileUploadSizeDisplay => FormatFileSize(_maxFileUploadSizeBytes);
 
     // Form properties
     private string NewHazardTitle { get; set; } = string.Empty;
@@ -1014,8 +1019,20 @@ public partial class AddHazardDialog : ComponentBase, IDisposable
                     continue;
                 }
 
+                if (!_configuration.IsFileExtensionAllowed(newFile.Name))
+                {
+                    _logger?.LogWarning("Skipped file with disallowed extension in AddHazardDialog: {FileName}", newFile.Name);
+                    continue;
+                }
+
+                if (newFile.Size > _maxFileUploadSizeBytes)
+                {
+                    _logger?.LogWarning("Skipped oversized file in AddHazardDialog: {FileName} ({SizeBytes} bytes). Limit: {MaxFileUploadSizeBytes} bytes", newFile.Name, newFile.Size, _maxFileUploadSizeBytes);
+                    continue;
+                }
+
                 byte[] fileData;
-                using (var stream = newFile.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024))
+                using (var stream = newFile.OpenReadStream(maxAllowedSize: _maxFileUploadSizeBytes))
                 using (var memoryStream = new MemoryStream())
                 {
                     await stream.CopyToAsync(memoryStream);

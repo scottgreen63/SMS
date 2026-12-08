@@ -27,6 +27,7 @@ public partial class Investigations : ComponentBase, IDisposable
     [Inject] private INotificationHelper _notificationHelper { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
+    [Inject] private IConfiguration _configuration { get; set; } = default!;
 
     [Inject] private ILogger<Investigations> _logger { get; set; } = default!;
     [Inject] private DialogService _dialogService { get; set; } = default!;
@@ -244,7 +245,15 @@ public partial class Investigations : ComponentBase, IDisposable
     {
         try
         {
-            var usersQuery = new GetUsersByApplicationGroupCodeQuery("AG-0006");
+            var investigatorsGroupCode = _configuration.GetInvestigatorsGroupCode();
+            if (string.IsNullOrWhiteSpace(investigatorsGroupCode))
+            {
+                _logger.LogWarning("ApplicationGroups:InvestigatorsGroup is not configured. Investigator options cannot be populated.");
+                AvailableInvestigators = new List<SMSApplicationUser>();
+                return;
+            }
+
+            var usersQuery = new GetUsersByApplicationGroupCodeQuery(investigatorsGroupCode);
 
             var usersResult = await _mediator.SendAsync(usersQuery, CancellationToken.None);
 

@@ -10,12 +10,12 @@
                       ChooseText="📄 Choose Files"
                       Class="hazard-upload"
                       Style="width: 100%;padding: 0.5rem; border: 1px solid #ccc; border-radius: 0.25rem;"
-                      Accept="@AcceptedFileExtensions"
-                      MaxFileSize="@MaxFileSize" />
+                      Accept="@_effectiveAcceptedFileExtensions"
+                      MaxFileSize="@_effectiveMaxFileSize" />
 
         <RadzenText TextStyle="TextStyle.Caption" Class="rz-color-base-500">
             <RadzenIcon Icon="attach_file" Style="font-size: 0.9rem;" />
-            Supported: JPG, PNG, PDF, DOC, DOCX, TXT (Max 10MB per file)
+            Supported: @_effectiveAllowedFileTypesDisplay (Max @_effectiveMaxFileSizeDisplay per file)
         </RadzenText>
 
         @if (AttachedFiles.Any())

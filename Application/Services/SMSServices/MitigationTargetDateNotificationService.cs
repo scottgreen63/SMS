@@ -59,20 +59,28 @@ public sealed class MitigationTargetDateNotificationService : IMitigationTargetD
 
         foreach (var mitigation in mitigationResult.Value)
         {
+            var mitigationCode = GetMitigationCode(mitigation);
+            if (string.IsNullOrWhiteSpace(mitigationCode))
+            {
+                continue;
+            }
+
             if (mitigation.TargetDate is null || IsMutedStatus(mitigation.Status?.Value))
             {
+                await CancelStaleMitigationTargetDatePendingEventsAsync(
+                    pendingEvents,
+                    mitigationCode,
+                    "MitigationTargetDateResync").ConfigureAwait(false);
                 continue;
             }
 
             var timingState = GetMitigationTimingState(mitigation.TargetDate.Value, mitigation.Status?.Value, daysInAdvance, hoursBefore);
             if (timingState == MitigationTimingState.None)
             {
-                continue;
-            }
-
-            var mitigationCode = GetMitigationCode(mitigation);
-            if (string.IsNullOrWhiteSpace(mitigationCode))
-            {
+                await CancelStaleMitigationTargetDatePendingEventsAsync(
+                    pendingEvents,
+                    mitigationCode,
+                    "MitigationTargetDateResync").ConfigureAwait(false);
                 continue;
             }
 
@@ -82,8 +90,18 @@ public sealed class MitigationTargetDateNotificationService : IMitigationTargetD
 
             if (alreadyPending)
             {
+                await CancelStaleMitigationTargetDatePendingEventsAsync(
+                    pendingEvents,
+                    mitigationCode,
+                    "MitigationTargetDateResync",
+                    keepAlertKey: alertKey).ConfigureAwait(false);
                 continue;
             }
+
+            await CancelStaleMitigationTargetDatePendingEventsAsync(
+                pendingEvents,
+                mitigationCode,
+                "MitigationTargetDateResync").ConfigureAwait(false);
 
             var recipientEmailResult = ResolveAssignedToRecipient(mitigation);
             if (recipientEmailResult.IsFailure)
@@ -104,6 +122,42 @@ public sealed class MitigationTargetDateNotificationService : IMitigationTargetD
         }
 
         return Result.Success(queuedCount);
+    }
+
+    private async Task CancelStaleMitigationTargetDatePendingEventsAsync(
+        List<QueuedEvent> pendingEvents,
+        string mitigationCode,
+        string cancelledBy,
+        string? keepAlertKey = null)
+    {
+        if (string.IsNullOrWhiteSpace(mitigationCode))
+        {
+            return;
+        }
+
+        var stalePendingAlerts = pendingEvents
+            .Where(qe => IsMitigationTargetDateNotificationAnyTiming(qe.EventData, mitigationCode))
+            .Where(qe => string.IsNullOrWhiteSpace(keepAlertKey)
+                || !IsMitigationTargetDateNotification(qe.EventData, mitigationCode, keepAlertKey))
+            .ToList();
+
+        foreach (var pendingAlert in stalePendingAlerts)
+        {
+            var cancelResult = await _eventQueueService.CancelQueuedEventAsync(
+                pendingAlert.QueueCode,
+                cancelledBy).ConfigureAwait(false);
+
+            if (cancelResult.IsSuccess)
+            {
+                pendingEvents.RemoveAll(qe => string.Equals(qe.QueueCode, pendingAlert.QueueCode, StringComparison.OrdinalIgnoreCase));
+                continue;
+            }
+
+            _logger.LogApplicationWarning(
+                "Failed to cancel stale mitigation target-date queue event {QueueCode} for mitigation {MitigationCode}.",
+                pendingAlert.QueueCode,
+                mitigationCode);
+        }
     }
 
     public async Task<Result> ProcessMitigationUpdateAsync(Mitigation mitigation, string reportId, CancellationToken cancellationToken = default)
@@ -343,7 +397,6 @@ public sealed class MitigationTargetDateNotificationService : IMitigationTargetD
             subject: BuildMitigationTargetDateAlertSubject(mitigationCode, timingState),
             body: BuildMitigationTargetDateNotificationEmailHtml(mitigation, timingState, daysInAdvance, hoursBefore),
             isHtmlContent: true,
-            priority: timingState == MitigationTimingState.Overdue ? EmailPriority.High : EmailPriority.Normal,
             reportId: reportId,
             workflowType: "MitigationTargetDateNotification",
             relatedEntityType: "Mitigation",

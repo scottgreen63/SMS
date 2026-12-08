@@ -219,8 +219,7 @@ public class SmtpEmailService : IEmailService
             From = new MailAddress(_config.FromEmail, _config.FromName ?? "SMS Safety Management"),
             Subject = emailEvent.Subject,
             Body = emailEvent.Body,
-            IsBodyHtml = emailEvent.IsHtmlContent,
-            Priority = MapPriority(emailEvent.Priority)
+            IsBodyHtml = emailEvent.IsHtmlContent
         };
 
         // Add custom headers
@@ -294,24 +293,6 @@ public class SmtpEmailService : IEmailService
 
         // If we get here, all attempts failed
         throw new InvalidOperationException($"Failed to send email after {maxAttempts} attempts");
-    }
-
-    /// <summary>
-    /// Maps SMS email priority to MailPriority
-    /// </summary>
-    private static MailPriority MapPriority(EmailPriority priority)
-    {
-        if (priority == EmailPriority.Low)
-        {
-            return MailPriority.Low;
-        }
-
-        if (priority == EmailPriority.High || priority == EmailPriority.Urgent)
-        {
-            return MailPriority.High;
-        }
-
-        return MailPriority.Normal;
     }
 
     #endregion

@@ -224,7 +224,7 @@ public partial class OrganizationalGroups : ComponentBase, IEventReceiver, IDisp
             var usersQuery = new GetAllSMSOrganizationalUsersQuery();
             var usersResult = await _mediator.SendAsync(usersQuery, CancellationToken.None);
             SMSOrganizationalUsers = usersResult.IsSuccess ?
-                usersResult.Value?.ToList() ?? new List<SMSOrganizationalUser>() :
+                usersResult.Value?.Where(u => u.IsActive).ToList() ?? new List<SMSOrganizationalUser>() :
                 new List<SMSOrganizationalUser>();
 
             CompanyOptions = SMSCompany.GetAllValuesList()
@@ -967,6 +967,7 @@ public partial class OrganizationalGroups : ComponentBase, IEventReceiver, IDisp
 
             AvailableUsers = SMSOrganizationalUsers
                 .Where(u => !memberCodes.Contains(u.Code))
+                .Where(u => u.IsActive)
                 .Where(u => u.EffectiveAuthorityLevel >= groupAuthorityLevel)
                 .Where(u => allowedCompanies.Count == 0 || IsUserInAllowedCompany(u.Company, allowedCompanies))
                 .ToList();
@@ -995,6 +996,7 @@ public partial class OrganizationalGroups : ComponentBase, IEventReceiver, IDisp
                 .Select(c => c.Trim())
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             AvailableUsers = SMSOrganizationalUsers?
+                .Where(u => u.IsActive)
                 .Where(u => u.EffectiveAuthorityLevel >= groupAuthorityLevel)
                 .Where(u => allowedCompanies.Count == 0 || IsUserInAllowedCompany(u.Company, allowedCompanies))
                 .ToList() ?? new List<SMSOrganizationalUser>();
