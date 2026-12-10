@@ -112,6 +112,9 @@ public static class ParameterNames
     private static readonly Lazy<string> _pmSMSApplicationUserUserName = new Lazy<string>(() => "@pUserName");
     public static string pmSMSApplicationUserUserName => _pmSMSApplicationUserUserName.Value;
 
+    private static readonly Lazy<string> _pmSMSApplicationUserContactEmail = new Lazy<string>(() => "@pApplicationUserContactEmail");
+    public static string pmSMSApplicationUserContactEmail => _pmSMSApplicationUserContactEmail.Value;
+
     private static readonly Lazy<string> _pmSMSApplicationUserPassword = new Lazy<string>(() => "@pPassword");
     public static string pmSMSApplicationUserPassword => _pmSMSApplicationUserPassword.Value;
 

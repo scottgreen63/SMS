@@ -780,22 +780,26 @@ public partial class ReportValidation : ComponentBase
                 return false;
             }
 
-            var recipientTokens = BuildInvestigationNotificationRecipientTokens();
-            if (recipientTokens.Count == 0)
+            var (toRecipients, ccRecipients) = await BuildInvestigationNotificationRecipientsAsync();
+            if (toRecipients.Count == 0)
             {
-                _logger.LogWarning("Investigation created email queue skipped for {InvestigationCode}: no recipient tokens resolved.", investigation.Code);
-                await _notificationHelper.ShowWarningAsync("Investigation created, but no email recipients were resolved for queueing.");
+                _logger.LogWarning("Investigation created email queue skipped for {InvestigationCode}: assigned investigator ContactEmail could not be resolved.", investigation.Code);
+                await _notificationHelper.ShowWarningAsync("Investigation created, but no assigned investigator contact email was resolved for queueing.");
                 return false;
             }
 
             var subjectPrefix = isExistingInvestigation
-                ? "SMS Investigation Selected"
-                : "SMS Investigation Created";
+                ? "SMS Investigation Assignment"
+                : "SMS Investigation Assignment";
             var subject = $"{subjectPrefix} - {investigation.Code} / {(_reportHazard?.Code ?? string.Empty)}";
             var body = BuildInvestigationCreatedEmailHtml(investigation, isExistingInvestigation);
+            var assignedInvestigatorLabel = ResolveAssignedInvestigatorLabel();
+            var smartLabel = string.IsNullOrWhiteSpace(assignedInvestigatorLabel)
+                ? "SMS Investigation Assigned"
+                : $"SMS Investigation Assigned to {assignedInvestigatorLabel}";
 
             var emailEvent = new EmailNotificationEvent(
-                toRecipients: recipientTokens,
+                toRecipients: toRecipients,
                 subject: subject,
                 body: body,
                 isHtmlContent: true,
@@ -803,6 +807,7 @@ public partial class ReportValidation : ComponentBase
                 workflowType: "InvestigationCreatedFromValidation",
                 relatedEntityType: "Investigation",
                 relatedEntityId: investigation.Code,
+                ccRecipients: ccRecipients,
                 emailMetadata: new Dictionary<string, object>
                 {
                     { "ReportCode", ReportId ?? string.Empty },
@@ -810,7 +815,9 @@ public partial class ReportValidation : ComponentBase
                     { "InvestigationCode", investigation.Code },
                     { "IsExistingInvestigation", isExistingInvestigation },
                     { "ValidationDecision", _selectedValidationDecision?.Value ?? string.Empty },
-                    { "LeadInvestigatorUserCode", _leadInvestigator ?? string.Empty }
+                    { "LeadInvestigatorUserCode", _leadInvestigator ?? string.Empty },
+                    { "SmartLabel", smartLabel },
+                    { "AllowDirectToRecipients", true }
                 });
 
             var executionMode = ResolveInvestigationNotificationExecutionMode();
@@ -851,57 +858,79 @@ public partial class ReportValidation : ComponentBase
         return EventExecutionMode.Manual;
     }
 
-    private List<string> BuildInvestigationNotificationRecipientTokens()
+    private async Task<(List<string> ToRecipients, List<string> CcRecipients)> BuildInvestigationNotificationRecipientsAsync()
     {
-        var configuredGroups = _configuration
-            .GetSection("NotificationEvents:InvestigationCreatedFromValidation:Recipients:Groups")
-            .Get<string[]>()
-            ?.Where(x => !string.IsNullOrWhiteSpace(x))
-            .Select(x => x.Trim())
-            .ToList()
-            ?? new List<string>();
-
-        if (configuredGroups.Count == 0)
-        {
-            var investigatorsGroupCode = _configuration.GetInvestigatorsGroupCode();
-            if (!string.IsNullOrWhiteSpace(investigatorsGroupCode))
-            {
-                configuredGroups.Add(investigatorsGroupCode);
-            }
-            else
-            {
-                _logger.LogWarning("NotificationEvents:InvestigationCreatedFromValidation:Recipients:Groups and ApplicationGroups:InvestigatorsGroup are not configured.");
-            }
-        }
-
-        var recipientTokens = new List<string>(configuredGroups);
+        var toRecipients = new List<string>();
+        var ccRecipients = new List<string>();
 
         if (!string.IsNullOrWhiteSpace(_leadInvestigator))
         {
-            recipientTokens.Add(_leadInvestigator.Trim());
+            var investigatorCode = _leadInvestigator.Trim();
+            var investigator = AvailableInvestigators.FirstOrDefault(x => string.Equals(x.Code, investigatorCode, StringComparison.OrdinalIgnoreCase));
+            var contactEmail = investigator?.ContactEmail?.Trim();
+
+            if (string.IsNullOrWhiteSpace(contactEmail))
+            {
+                var userResult = await _mediator.SendAsync(new GetSMSApplicationUserByCodeQuery(investigatorCode), CancellationToken.None);
+                if (userResult.IsSuccess && userResult.Value is not null)
+                {
+                    contactEmail = userResult.Value.ContactEmail?.Trim();
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(contactEmail))
+            {
+                toRecipients.Add(contactEmail);
+            }
+            else
+            {
+                _logger.LogWarning("Assigned investigator {InvestigatorCode} does not have a ContactEmail configured.", investigatorCode);
+            }
+        }
+        else
+        {
+            _logger.LogWarning("Lead investigator code is required to resolve investigation notification recipients.");
         }
 
-        return recipientTokens
+        var investigatorsGroupCode = _configuration.GetInvestigatorsGroupCode();
+        if (string.IsNullOrWhiteSpace(investigatorsGroupCode))
+        {
+            _logger.LogWarning("ApplicationGroups:InvestigatorsGroup is not configured. Investigation notification CC recipient could not be resolved.");
+        }
+        else
+        {
+            var groupResult = await _mediator.SendAsync(new GetSMSApplicationGroupByCodeQuery(investigatorsGroupCode), CancellationToken.None);
+            if (groupResult.IsSuccess && !string.IsNullOrWhiteSpace(groupResult.Value?.ContactEmail))
+            {
+                ccRecipients.Add(groupResult.Value.ContactEmail.Trim());
+            }
+            else
+            {
+                _logger.LogWarning("Investigators group {GroupCode} does not have a ContactEmail configured.", investigatorsGroupCode);
+            }
+        }
+
+        return (
+            toRecipients
             .Where(token => !string.IsNullOrWhiteSpace(token))
             .Select(token => token.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+            .ToList(),
+            ccRecipients
+            .Where(token => !string.IsNullOrWhiteSpace(token))
+            .Select(token => token.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList());
     }
 
     private string BuildInvestigationCreatedEmailHtml(Investigation investigation, bool isExistingInvestigation = false)
     {
-        var investigatorDisplay = AvailableInvestigators
-            .FirstOrDefault(x => string.Equals(x.Code, _leadInvestigator, StringComparison.OrdinalIgnoreCase))
-            ?.DisplayName;
+        var assignedInvestigatorText = ResolveAssignedInvestigatorLabel();
 
-        var assignedInvestigatorText = string.IsNullOrWhiteSpace(investigatorDisplay)
-            ? (_leadInvestigator ?? string.Empty)
-            : $"{investigatorDisplay}";
-
-        var title = isExistingInvestigation ? "Investigation Re-Selected" : "Investigation Created";
+        var title = isExistingInvestigation ? $"Investigation {investigation.Code} Assigned" : $"Investigation {investigation.Code} Assigned";
         var introHtml = isExistingInvestigation
-            ? $"An SMS Investigation has been re-selected and assigned to {investigatorDisplay}"
-            : $"An SMS Investigation has been created and assigned to {investigatorDisplay}";
+            ? $"An SMS Investigation has been assigned to {assignedInvestigatorText}"
+            : $"An SMS Investigation has been assigned to {assignedInvestigatorText}";
 
         return SMSEmailTemplateBuilder.BuildStandardEmail(
             title: title,
@@ -929,6 +958,17 @@ public partial class ReportValidation : ComponentBase
                 
             ],
             footerHtml: "This email was sent from SMS Notification Management");
+    }
+
+    private string ResolveAssignedInvestigatorLabel()
+    {
+        var investigatorDisplay = AvailableInvestigators
+            .FirstOrDefault(x => string.Equals(x.Code, _leadInvestigator, StringComparison.OrdinalIgnoreCase))
+            ?.DisplayName;
+
+        return string.IsNullOrWhiteSpace(investigatorDisplay)
+            ? (_leadInvestigator ?? string.Empty)
+            : investigatorDisplay;
     }
 
     private async Task HandleNotSmsRisk()

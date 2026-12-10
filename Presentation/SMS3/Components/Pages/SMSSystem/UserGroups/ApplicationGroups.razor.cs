@@ -13,8 +13,6 @@ using SMS3.Components.Shared.UIHelpers;
 using SMS3.Components.Shared;
 using SMS3.Configuration.Extensions;
 using SMS3.Hubs.Contracts;
-using System.ComponentModel.DataAnnotations;
-using System.Net.Mail;
 
 namespace SMS3.Components.Pages.SMSSystem.UserGroups;
 
@@ -36,20 +34,7 @@ public partial class ApplicationGroups : ComponentBase, IEventReceiver, IDisposa
 
     private static bool IsEmailFormat(string? email)
     {
-        if (string.IsNullOrWhiteSpace(email))
-        {
-            return false;
-        }
-
-        try
-        {
-            var address = new MailAddress(email.Trim());
-            return string.Equals(address.Address, email.Trim(), StringComparison.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            return false;
-        }
+        return Email.IsValid(email);
     }
 
     #region Parameters
@@ -725,12 +710,7 @@ public partial class ApplicationGroups : ComponentBase, IEventReceiver, IDisposa
 
     private static bool IsValidOptionalEmail(string? email)
     {
-        if (string.IsNullOrWhiteSpace(email))
-        {
-            return true;
-        }
-
-        return new EmailAddressAttribute().IsValid(email.Trim());
+        return Email.IsValidOptional(email);
     }
 
     private async Task ShowErrorAsyncNotification(string message)

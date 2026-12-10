@@ -768,7 +768,14 @@ namespace SMS3.Api.Services
             string? locationDescription,
             HttpContext httpContext)
         {
-            var recipientGroups = _configuration.GetSection("NotificationEvents:HazardSubmissionStatusEscalation:Recipients:Groups").Get<string[]>()
+            var notificationsEnabled = _configuration.GetValue<bool?>("NotificationEvents:HazardSubmissionNotification:Enabled") ?? true;
+            if (!notificationsEnabled)
+            {
+                _logger.LogInformation("API hazard submission notification skipped because HazardSubmissionNotification is disabled.");
+                return;
+            }
+
+            var recipientGroups = _configuration.GetSection("NotificationEvents:HazardSubmissionNotification:Recipients:Groups").Get<string[]>()
                                  ?? Array.Empty<string>();
 
             var validRecipientGroups = recipientGroups
@@ -783,11 +790,10 @@ namespace SMS3.Api.Services
                 return;
             }
 
-            var autoSend = _configuration.GetValue<bool?>("NotificationEvents:HazardSubmissionStatusEscalation:Enabled") ?? true;
-            if (!autoSend)
-            {
-                _logger.LogInformation("API hazard submission notification skipped because AutoSendHazardReportNotifications is disabled.");
-            }
+            var configuredMode = _configuration.GetValue<string>("NotificationEvents:HazardSubmissionNotification:Channels:Email:ExecutionMode");
+            var executionMode = Enum.TryParse<EventExecutionMode>(configuredMode, ignoreCase: true, out var parsedMode)
+                ? parsedMode
+                : EventExecutionMode.Manual;
 
             var geoLocation = latitude.HasValue && longitude.HasValue
                 ? $"{latitude.Value:F6}, {longitude.Value:F6}"
@@ -823,17 +829,28 @@ namespace SMS3.Api.Services
                     { "LocationDescription", normalizedLocationDescription }
                 });
 
-            _logger.LogInformation(
-                "API hazard submission notification email is skipped for report {ReportCode}; external intake system handles submission notifications.",
-                createdHazard.ReportCode);
+            var publishResult = await _eventBus.PublishIntegrationEventAsync(emailEvent, executionMode).ConfigureAwait(false);
+            if (publishResult.IsFailure)
+            {
+                _logger.LogWarning(
+                    "Failed to queue API hazard submission notification for report {ReportCode}: {Error}",
+                    createdHazard.ReportCode,
+                    publishResult.Error?.Message ?? "Unknown publish error");
+                return;
+            }
 
-            await QueueHazardStatusEscalationNotificationAsync(
-                createdHazard,
-                baseUri,
-                hazardDescription,
-                geoLocation,
-                normalizedLocationDescription,
-                validRecipientGroups);
+            _logger.LogInformation(
+                "Queued API hazard submission notification for report {ReportCode} using execution mode {ExecutionMode}.",
+                createdHazard.ReportCode,
+                executionMode);
+
+            //await QueueHazardStatusEscalationNotificationAsync(
+            //    createdHazard,
+            //    baseUri,
+            //    hazardDescription,
+            //    geoLocation,
+            //    normalizedLocationDescription,
+            //    validRecipientGroups);
         }
 
         private async Task PublishReportSubmittedLiveUpdateAsync(Hazard createdHazard, string trackingCode)
@@ -867,73 +884,73 @@ namespace SMS3.Api.Services
             }
         }
 
-        private async Task QueueHazardStatusEscalationNotificationAsync(
-            Hazard createdHazard,
-            string baseUri,
-            string? hazardDescription,
-            string geoLocation,
-            string locationDescription,
-            List<string> validRecipientGroups)
-        {
-            var enabled = _configuration.GetValue<bool?>("NotificationEvents:HazardSubmissionStatusEscalation:Enabled") ?? true;
-            if (!enabled)
-            {
-                return;
-            }
+        //private async Task QueueHazardStatusEscalationNotificationAsync(
+        //    Hazard createdHazard,
+        //    string baseUri,
+        //    string? hazardDescription,
+        //    string geoLocation,
+        //    string locationDescription,
+        //    List<string> validRecipientGroups)
+        //{
+        //    var enabled = _configuration.GetValue<bool?>("NotificationEvents:HazardSubmissionStatusEscalation:Enabled") ?? true;
+        //    if (!enabled)
+        //    {
+        //        return;
+        //    }
 
-            var thresholdHours = _configuration.GetValue<int?>("NotificationEvents:HazardSubmissionStatusEscalation:Schedule:StatusEscalationThresholdHours") ?? 48;
-            if (thresholdHours <= 0)
-            {
-                thresholdHours = 48;
-            }
+        //    var thresholdHours = _configuration.GetValue<int?>("NotificationEvents:HazardSubmissionStatusEscalation:Schedule:StatusEscalationThresholdHours") ?? 48;
+        //    if (thresholdHours <= 0)
+        //    {
+        //        thresholdHours = 48;
+        //    }
 
-            var dueDate = DateTime.Now.AddHours(thresholdHours);
+        //    var dueDate = DateTime.Now.AddHours(thresholdHours);
 
-            var configuredMode = _configuration.GetValue<string>("NotificationEvents:HazardSubmissionStatusEscalation:Channels:Email:ExecutionMode");
-            var executionMode = Enum.TryParse<EventExecutionMode>(configuredMode, ignoreCase: true, out var parsedMode)
-                ? parsedMode
-                : EventExecutionMode.Manual;
+        //    var configuredMode = _configuration.GetValue<string>("NotificationEvents:HazardSubmissionStatusEscalation:Channels:Email:ExecutionMode");
+        //    var executionMode = Enum.TryParse<EventExecutionMode>(configuredMode, ignoreCase: true, out var parsedMode)
+        //        ? parsedMode
+        //        : EventExecutionMode.Manual;
 
-            var subject = $"SMS Hazard Report Inaction Check - {createdHazard.ReportCode} / {createdHazard.Code}";
-            var body = BuildHazardStatusEscalationEmailHtml(
-                baseUri,
-                createdHazard,
-                hazardDescription,
-                geoLocation,
-                locationDescription,
-                dueDate,
-                thresholdHours);
+        //    var subject = $"SMS Hazard Report Inaction Check - {createdHazard.ReportCode} / {createdHazard.Code}";
+        //    var body = BuildHazardStatusEscalationEmailHtml(
+        //        baseUri,
+        //        createdHazard,
+        //        hazardDescription,
+        //        geoLocation,
+        //        locationDescription,
+        //        dueDate,
+        //        thresholdHours);
 
-            var escalationEvent = new EmailNotificationEvent(
-                toRecipients: validRecipientGroups,
-                subject: subject,
-                body: body,
-                isHtmlContent: true,
-                reportId: createdHazard.ReportCode,
-                workflowType: "HazardSubmissionStatusEscalation",
-                relatedEntityType: "Report",
-                relatedEntityId: createdHazard.ReportCode,
-                scheduledDelivery: dueDate,
-                emailMetadata: new Dictionary<string, object>
-                {
-                    { "HazardCode", createdHazard.Code },
-                    { "ReportCode", createdHazard.ReportCode ?? string.Empty },
-                    { "ExpectedStatus", ReportStatus.ReadyForProcessing.Value },
-                    { "StatusCheckDue", dueDate.ToString("O") },
-                    { "StatusEscalationThresholdHours", thresholdHours },
-                    { "GeoLocation", geoLocation },
-                    { "LocationDescription", locationDescription }
-                });
+        //    var escalationEvent = new EmailNotificationEvent(
+        //        toRecipients: validRecipientGroups,
+        //        subject: subject,
+        //        body: body,
+        //        isHtmlContent: true,
+        //        reportId: createdHazard.ReportCode,
+        //        workflowType: "HazardSubmissionStatusEscalation",
+        //        relatedEntityType: "Report",
+        //        relatedEntityId: createdHazard.ReportCode,
+        //        scheduledDelivery: dueDate,
+        //        emailMetadata: new Dictionary<string, object>
+        //        {
+        //            { "HazardCode", createdHazard.Code },
+        //            { "ReportCode", createdHazard.ReportCode ?? string.Empty },
+        //            { "ExpectedStatus", ReportStatus.ReadyForProcessing.Value },
+        //            { "StatusCheckDue", dueDate.ToString("O") },
+        //            { "StatusEscalationThresholdHours", thresholdHours },
+        //            { "GeoLocation", geoLocation },
+        //            { "LocationDescription", locationDescription }
+        //        });
 
-            var publishResult = await _eventBus.PublishIntegrationEventAsync(escalationEvent, executionMode);
-            if (publishResult.IsFailure)
-            {
-                _logger.LogWarning(
-                    "Failed to queue hazard status escalation notification for report {ReportCode}: {Error}",
-                    createdHazard.ReportCode,
-                    publishResult.Error?.Message ?? "Unknown publish error");
-            }
-        }
+        //    var publishResult = await _eventBus.PublishIntegrationEventAsync(escalationEvent, executionMode);
+        //    if (publishResult.IsFailure)
+        //    {
+        //        _logger.LogWarning(
+        //            "Failed to queue hazard status escalation notification for report {ReportCode}: {Error}",
+        //            createdHazard.ReportCode,
+        //            publishResult.Error?.Message ?? "Unknown publish error");
+        //    }
+        //}
 
         private static string BuildHazardSubmissionNotificationEmailHtml(
             string baseUri,
@@ -981,13 +998,12 @@ namespace SMS3.Api.Services
             var logoUrl = $"{baseUri.TrimEnd('/')}/images/PDX_SMSEmailLogo.png";
 
             return SMSEmailTemplateBuilder.BuildStandardEmail(
-                title: "Hazard Report Inaction Notification",
-                introHtml: $"This is a follow-up status check generated at submission time. Send only if the report has not reached <strong>{ReportStatus.ReadyForProcessing.Value}</strong> by the SLA checkpoint.",
+                title: "Hazard Report Notification",
+                introHtml: $"This is a notification generated at submission time. The Report/Hazard statis is <strong>{ReportStatus.NeedsValidation.Value}</strong>.",
                 summaryFields:
                 [
                     new SMSEmailField { Label = "Report ID", Value = createdHazard.ReportCode ?? string.Empty },
                     new SMSEmailField { Label = "Hazard ID", Value = createdHazard.Code },
-                    new SMSEmailField { Label = "Current Required Status", Value = ReportStatus.ReadyForProcessing.Value },
                     new SMSEmailField { Label = "Report Status Checkpoint ", Value = dueDate.ToString("yyyy-MM-dd HH:mm:ss") }
                 ],
                 sections:

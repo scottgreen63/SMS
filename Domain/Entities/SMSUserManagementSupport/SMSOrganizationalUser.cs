@@ -22,11 +22,6 @@ public sealed class SMSOrganizationalUser : BaseUser
     public SMSOrganizationalUserID OrganizationalUserId { get; private set; }
     public string Position { get; set; } = string.Empty;
 
-    public string OrganizationCode
-    {
-        get => Organization;
-        set => Organization = value?.Trim() ?? string.Empty;
-    }
     /// <summary>
     /// OrganizationLevel (AE, RE, RM, SMS Manager, SMS Coordinator, SMS Team)
     /// </summary>

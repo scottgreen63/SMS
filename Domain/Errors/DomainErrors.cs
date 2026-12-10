@@ -82,6 +82,7 @@ public static class DomainErrors
         public static Error CodeRequired => new Error("SMSApplicationUser.CodeRequired", "The SMS Application User Code is required.");
         public static Error UserNameRequired => new Error("SMSApplicationUser.UserNameRequired", "The Username is required.");
         public static Error PasswordRequired => new Error("SMSApplicationUser.PasswordRequired", "The Password is required.");
+        public static Error InvalidContactEmail => new Error("SMSApplicationUser.InvalidContactEmail", "The Contact Email must be a valid email address.");
         public static Error ApplicationRoleRequired => new Error("SMSApplicationUser.ApplicationRoleRequired", "The Application Role is required.");
         public static Error PermissionLevelRequired => new Error("SMSApplicationUser.PermissionLevelRequired", "The Permission Level is required.");
         public static Error InvalidCode => new Error("SMSApplicationUser.InvalidCode", "The SMS Application User Code is invalid.");
@@ -104,6 +105,7 @@ public static class DomainErrors
         public static Error CodeRequired => new Error("SMSApplicationGroup.CodeRequired", "The SMS Application Group Code is required.");
         public static Error GroupNameRequired => new Error("SMSApplicationGroup.GroupNameRequired", "The Group Name is required.");
         public static Error CreatedByRequired => new Error("SMSApplicationGroup.CreatedByRequired", "The Created By field is required.");
+        public static Error InvalidContactEmail => new Error("SMSApplicationGroup.InvalidContactEmail", "The Contact Email must be a valid email address.");
         public static Error InvalidCode => new Error("SMSApplicationGroup.InvalidCode", "The SMS Application Group Code is invalid.");
         public static Error InvalidGroupName => new Error("SMSApplicationGroup.InvalidGroupName", "The Group Name is invalid or too short.");
         public static Error InvalidDescription => new Error("SMSApplicationGroup.InvalidDescription", "The Description exceeds maximum length.");

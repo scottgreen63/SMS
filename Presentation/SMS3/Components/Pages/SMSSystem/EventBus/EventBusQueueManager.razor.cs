@@ -269,6 +269,10 @@ public partial class EventBusQueueManager
             }
 
             var thresholdHours = _configuration.GetValue<int?>("NotificationEvents:HazardSubmissionStatusEscalation:Schedule:StatusEscalationThresholdHours") ?? 48;
+            if (thresholdHours < 0)
+            {
+                thresholdHours = 48;
+            }
             var thresholdLabel = $"{FormatCount(thresholdHours, "Hour")} Without Action";
             var relativeTiming = GetStatusEscalationRelativeTimingDisplay(root);
 
@@ -421,6 +425,16 @@ public partial class EventBusQueueManager
         {
             using var doc = System.Text.Json.JsonDocument.Parse(eventData);
             var root = doc.RootElement;
+
+            if (TryGetObject(root, "EmailMetadata", out var emailMetadata)
+                || TryGetObject(root, "emailMetadata", out emailMetadata))
+            {
+                var smartLabel = FirstString(emailMetadata, "SmartLabel", "smartLabel", "NotificationLabel", "notificationLabel");
+                if (!string.IsNullOrWhiteSpace(smartLabel))
+                {
+                    return smartLabel.Trim();
+                }
+            }
 
             var notificationType = FirstString(root, "WorkflowType", "workflowType");
             if (!string.IsNullOrWhiteSpace(notificationType))

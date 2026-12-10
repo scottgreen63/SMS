@@ -9,6 +9,7 @@
 //-----------------------------------------------------------------------
 
 using SMS_Domain.Entities;
+using SMS_Domain.ValueObjects;
 
 using Microsoft.Extensions.Logging;
 using SMS_Infrastructure.Services;
@@ -38,6 +39,13 @@ public class CreateSMSApplicationUserCommandHandler : BaseCommandBundle, IBaseRe
             {
                 _logger.LogApplicationError("CreateSMSApplicationUserCommand received with null request or user", ApplicationEventIds.Error, null);
                 return Result<SMSApplicationUser>.Failure<SMSApplicationUser>(DomainErrors.SMSApplicationUserError.NullOrEmpty);
+            }
+
+            request.SMSApplicationUser.ContactEmail = request.SMSApplicationUser.ContactEmail?.Trim() ?? string.Empty;
+            if (!Email.IsValidOptional(request.SMSApplicationUser.ContactEmail))
+            {
+                _logger.LogApplicationWarning("CreateSMSApplicationUserCommand rejected due to invalid contact email for UserName: {UserName}", request.SMSApplicationUser.UserName);
+                return Result<SMSApplicationUser>.Failure<SMSApplicationUser>(DomainErrors.SMSApplicationUserError.InvalidContactEmail);
             }
 
             _logger.LogApplicationInformation(" Processing CreateSMSApplicationUserCommand for UserName: {UserName}", request.SMSApplicationUser.UserName);
@@ -94,6 +102,13 @@ public class UpdateSMSApplicationUserCommandHandler : BaseCommandBundle, IBaseRe
             {
                 _logger.LogApplicationError("UpdateSMSApplicationUserCommand received with null request or user", ApplicationEventIds.Error, null);
                 return Result<SMSApplicationUser>.Failure<SMSApplicationUser>(DomainErrors.SMSApplicationUserError.NullOrEmpty);
+            }
+
+            request.SMSApplicationUser.ContactEmail = request.SMSApplicationUser.ContactEmail?.Trim() ?? string.Empty;
+            if (!Email.IsValidOptional(request.SMSApplicationUser.ContactEmail))
+            {
+                _logger.LogApplicationWarning("UpdateSMSApplicationUserCommand rejected due to invalid contact email for UserID: {UserId}", request.SMSApplicationUser.UserId);
+                return Result<SMSApplicationUser>.Failure<SMSApplicationUser>(DomainErrors.SMSApplicationUserError.InvalidContactEmail);
             }
 
             _logger.LogApplicationInformation(" Processing UpdateSMSApplicationUserCommand for UserID: {UserId}", request.SMSApplicationUser.UserId);

@@ -76,6 +76,7 @@
                                     </Template>
                                 </RadzenDataGridColumn>
                                 <RadzenDataGridColumn TItem="SMSApplicationUser" Property="JobFunction" Title="Job Function" Width="180px" Sortable="true" Filterable="true" />
+                                <RadzenDataGridColumn TItem="SMSApplicationUser" Property="ContactEmail" Title="Contact Email" Sortable="true" Filterable="true" />
                                 <RadzenDataGridColumn TItem="SMSApplicationUser" Property="UserRole" Title="SMS Role/Permissions " Sortable="false" Filterable="false">
                                     <Template Context="user">
                                         @if (user.UserRole is not null)
@@ -360,6 +361,14 @@
 
                 <RadzenRow Gap=".5rem">
                     <RadzenColumn Size="12" SizeMD="6">
+                        <RadzenFormField Text="Contact Email" Variant="Variant.Outlined" AllowFloatingLabel="false" class="@GetEditFieldValidationClass(_isEditContactEmailValid)">
+                            <RadzenTextBox @bind-Value="@_editUser.ContactEmail" Placeholder="Enter contact email" Style="width: 100%;" class="@GetEditInputValidationClass(_isEditContactEmailValid)" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                </RadzenRow>
+
+                <RadzenRow Gap=".5rem">
+                    <RadzenColumn Size="12" SizeMD="6">
                         <RadzenFormField Text="Company" Variant="Variant.Outlined" AllowFloatingLabel="false">
                             <RadzenDropDown TValue="string" @bind-Value="@_editUser.Company"
                                             Data="@CompanyOptions"
@@ -494,6 +503,14 @@
                     <RadzenColumn Size="12" SizeMD="4">
                         <RadzenFormField Text="User Name (auto) *" Variant="Variant.Outlined" AllowFloatingLabel="false" class="@GetCreateFieldValidationClass(_isCreateUserNameValid)">
                             <RadzenTextBox Value="@GeneratedApplicationUserName" ReadOnly="true" Placeholder="Auto-generated from first/last name" Style="width: 100%; background-color: #f8f9fa;" class="@GetCreateInputValidationClass(_isCreateUserNameValid)" />
+                        </RadzenFormField>
+                    </RadzenColumn>
+                </RadzenRow>
+
+                <RadzenRow Gap=".5rem">
+                    <RadzenColumn Size="12" SizeMD="6">
+                        <RadzenFormField Text="Contact Email" Variant="Variant.Outlined" AllowFloatingLabel="false" class="@GetCreateFieldValidationClass(_isCreateContactEmailValid)">
+                            <RadzenTextBox @bind-Value="@_newUser.ContactEmail" Placeholder="Enter contact email" Style="width: 100%;" class="@GetCreateInputValidationClass(_isCreateContactEmailValid)" />
                         </RadzenFormField>
                     </RadzenColumn>
                 </RadzenRow>

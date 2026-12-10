@@ -34,7 +34,7 @@ public class ValidationPipeline<TRequest, TResult> : IBasePipeline<TRequest, TRe
         cancellation.ThrowIfCancellationRequested();
 
         var commandType = request.GetType().Name;
-        _logger.LogApplicationInformation("Clean Architecture: Validation pipeline processing {CommandType}", commandType);
+        _logger.LogApplicationInformation("Validation Pipeline: Validation processing {CommandType}", commandType);
 
         // Perform validation before command execution
         var validationResult = ValidateRequest(request);
@@ -48,7 +48,7 @@ public class ValidationPipeline<TRequest, TResult> : IBasePipeline<TRequest, TRe
             return failureResult;
         }
 
-        _logger.LogApplicationInformation("Clean Architecture: Validation passed for {CommandType}", commandType);
+        _logger.LogApplicationInformation("Validation Pipeline: Validation passed for {CommandType}", commandType);
 
         // Execute the command handler if validation passes
         var result = await next().ConfigureAwait(false);

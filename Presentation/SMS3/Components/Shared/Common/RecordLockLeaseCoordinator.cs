@@ -120,6 +120,8 @@ public sealed class RecordLockLeaseCoordinator : IRecordLockLeaseCoordinator
             return;
         }
 
+        _ownedLockByOwnerToken.TryRemove(ownerToken, out _);
+
         if (!_leases.TryRemove(ownerToken, out var lease))
         {
             return;

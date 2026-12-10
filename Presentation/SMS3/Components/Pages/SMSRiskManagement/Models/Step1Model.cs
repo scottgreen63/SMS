@@ -9,22 +9,18 @@ public class Step1Model
 {
     #region System Overview Properties
 
-    [Required(ErrorMessage = "Lead Assessor is required.")]
     [Display(Name = "Lead Assessor")]
     public string LeadAssessor { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "System Description is required.")]
-    [StringLength(1000, MinimumLength = 10, ErrorMessage = "System Description must be between 10 and 1000 characters.")]
+    [StringLength(1000, ErrorMessage = "System Description cannot exceed 1000 characters.")]
     [Display(Name = "System Description")]
     public string SystemDescription { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "System Boundaries are required.")]
-    [StringLength(1000, MinimumLength = 10, ErrorMessage = "System Boundaries must be between 10 and 1000 characters.")]
+    [StringLength(1000, ErrorMessage = "System Boundaries cannot exceed 1000 characters.")]
     [Display(Name = "System Boundaries")]
     public string SystemBoundaries { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "System Purpose is required.")]
-    [StringLength(1000, MinimumLength = 10, ErrorMessage = "System Purpose must be between 10 and 1000 characters.")]
+    [StringLength(1000, ErrorMessage = "System Purpose cannot exceed 1000 characters.")]
     [Display(Name = "System Purpose")]
     public string SystemPurpose { get; set; } = string.Empty;
 
@@ -32,33 +28,27 @@ public class Step1Model
 
     #region 5M Framework Properties
 
-    [Required(ErrorMessage = "Personnel Factors (5M People) are required.")]
-    [StringLength(1000, MinimumLength = 10, ErrorMessage = "Personnel Factors must be between 10 and 1000 characters.")]
+    [StringLength(1000, ErrorMessage = "Personnel Factors cannot exceed 1000 characters.")]
     [Display(Name = "Personnel Factors")]
     public string FiveMPersonnel { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Equipment Factors (5M Equipment) are required.")]
-    [StringLength(1000, MinimumLength = 10, ErrorMessage = "Equipment Factors must be between 10 and 1000 characters.")]
+    [StringLength(1000, ErrorMessage = "Equipment Factors cannot exceed 1000 characters.")]
     [Display(Name = "Equipment Factors")]
     public string FiveMEquipment { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Procedure Factors (5M Procedures) are required.")]
-    [StringLength(1000, MinimumLength = 10, ErrorMessage = "Procedure Factors must be between 10 and 1000 characters.")]
+    [StringLength(1000, ErrorMessage = "Procedure Factors cannot exceed 1000 characters.")]
     [Display(Name = "Procedure Factors")]
     public string FiveMProcedures { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Resource Factors (5M Resources) are required.")]
-    [StringLength(1000, MinimumLength = 10, ErrorMessage = "Resource Factors must be between 10 and 1000 characters.")]
+    [StringLength(1000, ErrorMessage = "Resource Factors cannot exceed 1000 characters.")]
     [Display(Name = "Resource Factors")]
     public string FiveMResources { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Physical Environment Factors (5M Environment) are required.")]
-    [StringLength(1000, MinimumLength = 10, ErrorMessage = "Physical Environment must be between 10 and 1000 characters.")]
+    [StringLength(1000, ErrorMessage = "Physical Environment cannot exceed 1000 characters.")]
     [Display(Name = "Physical Environment")]
     public string FiveMPhysicalEnvironment { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Operational Environment Factors are required.")]
-    [StringLength(1000, MinimumLength = 10, ErrorMessage = "Operational Environment must be between 10 and 1000 characters.")]
+    [StringLength(1000, ErrorMessage = "Operational Environment cannot exceed 1000 characters.")]
     [Display(Name = "Operational Environment")]
     public string FiveMOperationalEnvironment { get; set; } = string.Empty;
 
@@ -81,38 +71,12 @@ public class Step1Model
 
     public (bool isValid, string message) Validate()
     {
-        var invalidFields = new List<string>();
+        var hasStakeholderGroup = SelectedStakeholderGroupIds?.Any(id => !string.IsNullOrWhiteSpace(id)) == true;
+        var hasIndividualStakeholder = SelectedIndividualStakeholderIds?.Any(id => !string.IsNullOrWhiteSpace(id)) == true;
 
-        if (string.IsNullOrWhiteSpace(LeadAssessor))
+        if (!hasStakeholderGroup && !hasIndividualStakeholder)
         {
-            invalidFields.Add(nameof(LeadAssessor));
-        }
-
-        var minimumTenCharFields = new Dictionary<string, string>
-        {
-            { nameof(SystemDescription), SystemDescription },
-            { nameof(SystemBoundaries), SystemBoundaries },
-            { nameof(SystemPurpose), SystemPurpose },
-            { nameof(FiveMPersonnel), FiveMPersonnel },
-            { nameof(FiveMEquipment), FiveMEquipment },
-            { nameof(FiveMProcedures), FiveMProcedures },
-            { nameof(FiveMResources), FiveMResources },
-            { nameof(FiveMPhysicalEnvironment), FiveMPhysicalEnvironment },
-            { nameof(FiveMOperationalEnvironment), FiveMOperationalEnvironment }
-        };
-
-        foreach (var field in minimumTenCharFields)
-        {
-            var value = field.Value?.Trim() ?? string.Empty;
-            if (value.Length < 10)
-            {
-                invalidFields.Add(field.Key);
-            }
-        }
-
-        if (invalidFields.Any())
-        {
-            return (false, $"Step 1 incomplete fields: {string.Join(", ", invalidFields)}");
+            return (false, "Step 1 requires at least one Stakeholder Group or Individual Stakeholder");
         }
 
         return (true, "Step 1 validation passed");

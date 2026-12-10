@@ -88,6 +88,9 @@ public static class FieldNames
     private static readonly Lazy<string> _fSMSApplicationUserUserName = new Lazy<string>(() => "fldv_UserName");
     public static string fSMSApplicationUserUserName => _fSMSApplicationUserUserName.Value;
 
+    private static readonly Lazy<string> _fSMSApplicationUserContactEmail = new Lazy<string>(() => "fldv_ApplicationUserContactEmail");
+    public static string fSMSApplicationUserContactEmail => _fSMSApplicationUserContactEmail.Value;
+
     private static readonly Lazy<string> _fSMSApplicationUserPassword = new Lazy<string>(() => "fldv_Password");
     public static string fSMSApplicationUserPassword => _fSMSApplicationUserPassword.Value;
 

@@ -1,12 +1,7 @@
 
 @using Radzen
 @using Radzen.Blazor
-@using SMS3.Components.Pages.SMSRiskManagement
-@using SMS3.Components.Pages.SMSRiskManagement.Models
-@using SMS3.Components.Shared
 @using SMS_Domain.Entities
-@using SMS_Domain.Enums
-@using global::System.Text.Json
 
 <RadzenStack Gap="1.5rem">
     <RadzenRow Gap="1rem">
@@ -20,7 +15,7 @@
                         <RadzenRow Gap="0.5rem">
                             <RadzenColumn Size="2" >
                                 <RadzenStack Gap="0.5rem">
-                                    <RadzenFormField Text="Lead Assessor *" Variant="Variant.Outlined" class="@(IsLeadAssessorInvalid() ? "validation-error-field" : string.Empty)">
+                                    <RadzenFormField Text="Lead Assessor" Variant="Variant.Outlined">
                                         @if (AvailableAssessors is not null && AvailableAssessors.Any())
                                         {
                                             <RadzenDropDown @bind-Value="@Step1.LeadAssessor" 
@@ -33,7 +28,6 @@
                                                             AllowFiltering="true"
                                                             FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
                                                             title="Person responsible for conducting this risk assessment"
-                                                            class="@(IsLeadAssessorInvalid() ? "default-validation-dropdown" : string.Empty)"
                                                             Change="@OnLeadAssessorChanged" />
                                         }
                                         else
@@ -43,29 +37,22 @@
                                                           Style="width: 100%; background-color: #f5f5f5;" />
                                         }
                                     </RadzenFormField>
-                                    <RadzenText TextStyle="TextStyle.Caption" Text="@GetLeadAssessorValidation()" />
                                 </RadzenStack>
                             </RadzenColumn>
                             <RadzenColumn Size="5" >
                                 <RadzenStack Gap="0.5rem">
-                                    <RadzenFormField Text="System Description *" AllowFloatingLabel="false" Variant="Variant.Outlined" class="@(IsInvalid(Step1.SystemDescription, 10) ? "validation-error-field" : string.Empty)">
+                                    <RadzenFormField Text="System Description" AllowFloatingLabel="false" Variant="Variant.Outlined">
                                         <RadzenTextArea @bind-Value="@Step1.SystemDescription" @oninput="OnStep1FieldChanged" Rows="4" Placeholder="Provide a comprehensive description of the system being assessed..." Style="width: 100%;"
-                                                    title="Provide a comprehensive description of the system being assessed"
-                                                    class="@(IsInvalid(Step1.SystemDescription, 10) ? "default-validation-textarea" : string.Empty)" />
+                                                    title="Provide a comprehensive description of the system being assessed" />
                                     </RadzenFormField>
-                                    @* <RadzenText TextStyle="TextStyle.Caption" Text="Describe what the system does, its primary functions, and operational context" /> *@
-                                    <RadzenText TextStyle="TextStyle.Caption" Text="@GetFieldValidation(Step1.SystemDescription, 10)" />
                                 </RadzenStack>
                             </RadzenColumn>
                             <RadzenColumn Size="5" >
                                 <RadzenStack Gap="0.5rem">
-                                    <RadzenFormField Text="System Boundaries *" AllowFloatingLabel="false" Variant="Variant.Outlined" class="@(IsInvalid(Step1.SystemBoundaries, 10) ? "validation-error-field" : string.Empty)">
+                                    <RadzenFormField Text="System Boundaries" AllowFloatingLabel="false" Variant="Variant.Outlined">
                                         <RadzenTextArea @bind-Value="@Step1.SystemBoundaries" @oninput="OnStep1FieldChanged" Rows="4" Placeholder="Clearly define the scope - what's in and what's out of this assessment..." Style="width: 100%;"
-                                                    title="Clearly define the scope - what's in and what's out of this assessment"
-                                                    class="@(IsInvalid(Step1.SystemBoundaries, 10) ? "default-validation-textarea" : string.Empty)" />
+                                                    title="Clearly define the scope - what's in and what's out of this assessment" />
                                     </RadzenFormField>
-                                    @* <RadzenText TextStyle="TextStyle.Caption" Text="Clearly define the scope - what's in and what's out of this assessment" /> *@
-                                    <RadzenText TextStyle="TextStyle.Caption" Text="@GetFieldValidation(Step1.SystemBoundaries, 10)" />
                                 </RadzenStack>
                             </RadzenColumn>
                         </RadzenRow>
@@ -73,14 +60,11 @@
                         <RadzenRow Gap="1rem" Style="margin-top: 1rem;">
                             <RadzenColumn Size="12">
                                 <RadzenStack Gap="0.5rem">
-                                    <RadzenFormField Text="System Purpose & Objectives *" AllowFloatingLabel="false" Variant="Variant.Outlined" class="@(IsInvalid(Step1.SystemPurpose, 5) ? "validation-error-field" : string.Empty)">
+                                    <RadzenFormField Text="System Purpose & Objectives" AllowFloatingLabel="false" Variant="Variant.Outlined">
                                         <RadzenTextArea @bind-Value="@Step1.SystemPurpose" @oninput="OnStep1FieldChanged" Rows="3" Placeholder="What is the system designed to achieve? What are its key objectives?" 
                                         Style="width: 100%;"
-                                                    title="Define the intended purpose and key performance objectives"
-                                                    class="@(IsInvalid(Step1.SystemPurpose, 5) ? "default-validation-textarea" : string.Empty)" />
+                                                    title="Define the intended purpose and key performance objectives" />
                                     </RadzenFormField>
-                                    @* <RadzenText TextStyle="TextStyle.Caption" Text="Define the intended purpose and key performance objectives" /> *@
-                                    <RadzenText TextStyle="TextStyle.Caption" Text="@GetFieldValidation(Step1.SystemPurpose, 5)" />
                                 </RadzenStack>
                             </RadzenColumn>
                         </RadzenRow>
@@ -100,10 +84,9 @@
                                         Man (People - Personnel & Human Factors)
                                     </RadzenText>
                                     <RadzenStack Gap="0.5rem">
-                                        <RadzenFormField Text="*" AllowFloatingLabel="false" Variant="Variant.Outlined" class="@(IsInvalid(Step1.FiveMPersonnel, 10) ? "validation-error-field" : string.Empty)">
-                                            <RadzenTextArea @bind-Value="@Step1.FiveMPersonnel" @oninput="OnStep1FieldChanged" Rows="4" Placeholder="Who are the people involved? What human factors apply?" Style="width: 100%;" class="@(IsInvalid(Step1.FiveMPersonnel, 10) ? "default-validation-textarea" : string.Empty)" />
+                                        <RadzenFormField AllowFloatingLabel="false" Variant="Variant.Outlined">
+                                            <RadzenTextArea @bind-Value="@Step1.FiveMPersonnel" @oninput="OnStep1FieldChanged" Rows="4" Placeholder="Who are the people involved? What human factors apply?" Style="width: 100%;" />
                                         </RadzenFormField>
-                                        <RadzenText TextStyle="TextStyle.Caption" Text="@GetFieldValidation(Step1.FiveMPersonnel, 10)" />
                                     </RadzenStack>
                                 </RadzenStack>
                             </RadzenCard>
@@ -116,10 +99,9 @@
                                         Machine (Equipment & Technology )
                                     </RadzenText>
                                     <RadzenStack Gap="0.5rem">
-                                        <RadzenFormField Text="*" AllowFloatingLabel="false" Variant="Variant.Outlined" class="@(IsInvalid(Step1.FiveMEquipment, 10) ? "validation-error-field" : string.Empty)">
-                                            <RadzenTextArea @bind-Value="@Step1.FiveMEquipment" @oninput="OnStep1FieldChanged" Rows="4" Placeholder="What equipment and technology is involved?" Style="width: 100%;" class="@(IsInvalid(Step1.FiveMEquipment, 10) ? "default-validation-textarea" : string.Empty)" />
+                                        <RadzenFormField AllowFloatingLabel="false" Variant="Variant.Outlined">
+                                            <RadzenTextArea @bind-Value="@Step1.FiveMEquipment" @oninput="OnStep1FieldChanged" Rows="4" Placeholder="What equipment and technology is involved?" Style="width: 100%;" />
                                         </RadzenFormField>
-                                        <RadzenText TextStyle="TextStyle.Caption" Text="@GetFieldValidation(Step1.FiveMEquipment, 10)" />
                                     </RadzenStack>
                                 </RadzenStack>
                             </RadzenCard>
@@ -132,10 +114,9 @@
                                         Method (Procedures & Processes )
                                     </RadzenText>
                                     <RadzenStack Gap="0.5rem">
-                                        <RadzenFormField Text="*" AllowFloatingLabel="false" Variant="Variant.Outlined" class="@(IsInvalid(Step1.FiveMProcedures, 10) ? "validation-error-field" : string.Empty)">
-                                            <RadzenTextArea @bind-Value="@Step1.FiveMProcedures" @oninput="OnStep1FieldChanged" Rows="4" Placeholder="What procedures and processes are followed?" Style="width: 100%;" class="@(IsInvalid(Step1.FiveMProcedures, 10) ? "default-validation-textarea" : string.Empty)" />
+                                        <RadzenFormField AllowFloatingLabel="false" Variant="Variant.Outlined">
+                                            <RadzenTextArea @bind-Value="@Step1.FiveMProcedures" @oninput="OnStep1FieldChanged" Rows="4" Placeholder="What procedures and processes are followed?" Style="width: 100%;" />
                                         </RadzenFormField>
-                                        <RadzenText TextStyle="TextStyle.Caption" Text="@GetFieldValidation(Step1.FiveMProcedures, 10)" />
                                     </RadzenStack>
                                 </RadzenStack>
                             </RadzenCard>
@@ -148,10 +129,9 @@
                                         Material (Materials & Resources)
                                     </RadzenText>
                                     <RadzenStack Gap="0.5rem">
-                                        <RadzenFormField Text="*" AllowFloatingLabel="false" Variant="Variant.Outlined" class="@(IsInvalid(Step1.FiveMResources, 10) ? "validation-error-field" : string.Empty)">
-                                            <RadzenTextArea @bind-Value="@Step1.FiveMResources" @oninput="OnStep1FieldChanged" Rows="4" Placeholder="What materials and resources are required?" Style="width: 100%;" class="@(IsInvalid(Step1.FiveMResources, 10) ? "default-validation-textarea" : string.Empty)" />
+                                        <RadzenFormField AllowFloatingLabel="false" Variant="Variant.Outlined">
+                                            <RadzenTextArea @bind-Value="@Step1.FiveMResources" @oninput="OnStep1FieldChanged" Rows="4" Placeholder="What materials and resources are required?" Style="width: 100%;" />
                                         </RadzenFormField>
-                                        <RadzenText TextStyle="TextStyle.Caption" Text="@GetFieldValidation(Step1.FiveMResources, 10)" />
                                     </RadzenStack>
                                 </RadzenStack>
                             </RadzenCard>
@@ -166,18 +146,16 @@
                                     <RadzenRow Gap="0.5rem">
                                         <RadzenColumn Size="12" SizeMD="6">
                                             <RadzenStack Gap="0.5rem">
-                                                <RadzenFormField Text="Physical*" AllowFloatingLabel="false" Variant="Variant.Outlined" class="@(IsInvalid(Step1.FiveMPhysicalEnvironment, 10) ? "validation-error-field" : string.Empty)">
-                                                    <RadzenTextArea @bind-Value="@Step1.FiveMPhysicalEnvironment" @oninput="OnStep1FieldChanged" Rows="3" Placeholder="Physical environmental factors..." Style="width: 100%;" class="@(IsInvalid(Step1.FiveMPhysicalEnvironment, 10) ? "default-validation-textarea" : string.Empty)" />
+                                                <RadzenFormField Text="Physical" AllowFloatingLabel="false" Variant="Variant.Outlined">
+                                                    <RadzenTextArea @bind-Value="@Step1.FiveMPhysicalEnvironment" @oninput="OnStep1FieldChanged" Rows="3" Placeholder="Physical environmental factors..." Style="width: 100%;" />
                                                 </RadzenFormField>
-                                                <RadzenText TextStyle="TextStyle.Caption" Text="@GetFieldValidation(Step1.FiveMPhysicalEnvironment, 10)" />
                                             </RadzenStack>
                                         </RadzenColumn>
                                         <RadzenColumn Size="12" SizeMD="6">
                                             <RadzenStack Gap="0.5rem">
-                                                <RadzenFormField Text="Operational*" AllowFloatingLabel="false" Variant="Variant.Outlined" class="@(IsInvalid(Step1.FiveMOperationalEnvironment, 10) ? "validation-error-field" : string.Empty)">
-                                                    <RadzenTextArea @bind-Value="@Step1.FiveMOperationalEnvironment" @oninput="OnStep1FieldChanged" Rows="3" Placeholder="Operational environmental factors..." Style="width: 100%;" class="@(IsInvalid(Step1.FiveMOperationalEnvironment, 10) ? "default-validation-textarea" : string.Empty)" />
+                                                <RadzenFormField Text="Operational" AllowFloatingLabel="false" Variant="Variant.Outlined">
+                                                    <RadzenTextArea @bind-Value="@Step1.FiveMOperationalEnvironment" @oninput="OnStep1FieldChanged" Rows="3" Placeholder="Operational environmental factors..." Style="width: 100%;" />
                                                 </RadzenFormField>
-                                                <RadzenText TextStyle="TextStyle.Caption" Text="@GetFieldValidation(Step1.FiveMOperationalEnvironment, 10)" />
                                             </RadzenStack>
                                         </RadzenColumn>
                                     </RadzenRow>
@@ -188,12 +166,12 @@
                 </RadzenFieldset>
 
                 <!-- Stakeholder Selection -->
-                <RadzenFieldset Text="Stakeholder Selection">
+                <RadzenFieldset Text="Stakeholder Selection *">
                     <ChildContent>
                         <!-- Custom styled header -->
                         <div style="margin-bottom: 1.5rem;">
                             <RadzenText TextStyle="TextStyle.H6" Style="color: #212e61; margin: 0; font-size: large; font-weight: 600; border-bottom: 2px solid #212e61; padding-bottom: 0.5rem;" 
-                                        Text="Stakeholder Selection" />
+                                        Text="Stakeholder Selection *" />
                         </div>
                         
                         <RadzenRow Gap="1rem">
@@ -335,24 +313,4 @@
     </RadzenRow>
 </RadzenStack>
 
-<style>
-    .validation-error-field .rz-dropdown {
-        border: 2px solid #dc3545 !important;
-        background-color: #fff5f5 !important;
-        box-shadow: 0 0 0 0.2rem rgba(220, 53, 69, 0.25) !important;
-    }
-
-    .validation-error-field .rz-textarea,
-    .default-validation-textarea {
-        border: 2px solid #dc3545 !important;
-        background-color: #fff5f5 !important;
-        box-shadow: 0 0 0 0.2rem rgba(220, 53, 69, 0.25) !important;
-    }
-
-    .default-validation-dropdown {
-        border: 2px solid #dc3545 !important;
-        background-color: #fff5f5 !important;
-        box-shadow: 0 0 0 0.2rem rgba(220, 53, 69, 0.25) !important;
-    }
-</style>
 

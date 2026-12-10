@@ -8,7 +8,6 @@ using SMS_Domain.Errors;
 
 using SMS_Shared.Common;
 using SMS_Shared.Configuration;
-using System.Net.Mail;
 
 using SMS3.Components.Shared.UIHelpers;
 using SMS3.Components.Shared;
@@ -162,11 +161,13 @@ public partial class ApplicationUsers : ComponentBase, IEventReceiver, IDisposab
     private bool _isCreateFirstNameValid = true;
     private bool _isCreateLastNameValid = true;
     private bool _isCreateUserNameValid = true;
+    private bool _isCreateContactEmailValid = true;
     private bool _isCreatePasswordValid = true;
     private bool _isCreateConfirmPasswordValid = true;
     private bool _isCreateRoleValid = true;
     private bool _isEditFirstNameValid = true;
     private bool _isEditLastNameValid = true;
+    private bool _isEditContactEmailValid = true;
     private bool _isEditRoleValid = true;
 
     // Component References
@@ -323,6 +324,7 @@ public partial class ApplicationUsers : ComponentBase, IEventReceiver, IDisposab
                 Company = ResolveDropdownValue(NormalizeCompanySelection(_currentUser?.Company), CompanyOptions),
                 Organization = ResolveDropdownValue(NormalizeOrganizationSelection(_currentUser?.Organization), OrganizationOptions),
                 Title = ResolveDropdownValue(NormalizeTitleSelection(_currentUser?.Title), TitleOptions),
+                ContactEmail = _currentUser?.ContactEmail ?? string.Empty,
                 JobFunction = _currentUser?.JobFunction ?? string.Empty,
                 IsActive = _currentUser?.IsActive ?? true,
                 TwoFactorEnabled = _currentUser?.TwoFactorEnabled ?? false,
@@ -598,6 +600,7 @@ public partial class ApplicationUsers : ComponentBase, IEventReceiver, IDisposab
                 FirstName = firstNameResult.Value,
                 LastName = lastNameResult.Value,
                 UserName = userNameResult.Value,
+                ContactEmail = string.IsNullOrWhiteSpace(_newUser.ContactEmail) ? string.Empty : _newUser.ContactEmail.Trim(),
                 Password = passwordResult.Value,
                 Company = _newUser.Company,
                 Organization = _newUser.Organization,
@@ -659,6 +662,7 @@ public partial class ApplicationUsers : ComponentBase, IEventReceiver, IDisposab
         !string.IsNullOrWhiteSpace(_newFirstName) &&
         !string.IsNullOrWhiteSpace(_newLastName) &&
         !string.IsNullOrWhiteSpace(GeneratedApplicationUserName) &&
+        _isCreateContactEmailValid &&
         !string.IsNullOrWhiteSpace(_newPassword) &&
         _newPassword == _confirmPassword &&
         !string.IsNullOrWhiteSpace(_newUserRoleCode);
@@ -666,6 +670,7 @@ public partial class ApplicationUsers : ComponentBase, IEventReceiver, IDisposab
     private bool _isEditFormValid =>
         !string.IsNullOrWhiteSpace(_editFirstName) &&
         !string.IsNullOrWhiteSpace(_editLastName) &&
+        _isEditContactEmailValid &&
         !string.IsNullOrWhiteSpace(_editUserRoleCode);
 
     private async Task EditUser(string userId)
@@ -743,6 +748,7 @@ public partial class ApplicationUsers : ComponentBase, IEventReceiver, IDisposab
             _currentUser.Organization = organization;
             _currentUser.Title = title;
             _currentUser.JobFunction = _editUser.JobFunction;
+            _currentUser.ContactEmail = string.IsNullOrWhiteSpace(_editUser.ContactEmail) ? string.Empty : _editUser.ContactEmail.Trim();
             _currentUser.SMSUserType = SMSUserType.Application;
             _currentUser.IsActive = _currentUser.IsActive;
             _currentUser.TwoFactorEnabled = _currentUser.TwoFactorEnabled;
@@ -928,6 +934,12 @@ public partial class ApplicationUsers : ComponentBase, IEventReceiver, IDisposab
             validationErrors.Add("Generated username must match format firstname.lastname (lowercase, no spaces).");
         }
 
+        _isCreateContactEmailValid = IsValidOptionalEmail(_newUser.ContactEmail);
+        if (!_isCreateContactEmailValid)
+        {
+            validationErrors.Add("Contact Email must be a valid email address.");
+        }
+
         var passwordResult = Password.Create(_newPassword ?? string.Empty);
         _isCreatePasswordValid = passwordResult.IsSuccess;
         if (passwordResult.IsFailure)
@@ -967,6 +979,12 @@ public partial class ApplicationUsers : ComponentBase, IEventReceiver, IDisposab
         if (lastNameResult.IsFailure)
         {
             validationErrors.Add(lastNameResult.Error.Message);
+        }
+
+        _isEditContactEmailValid = IsValidOptionalEmail(_editUser.ContactEmail);
+        if (!_isEditContactEmailValid)
+        {
+            validationErrors.Add("Contact Email must be a valid email address.");
         }
 
         _isEditRoleValid = !string.IsNullOrWhiteSpace(_editUserRoleCode);
@@ -1014,6 +1032,7 @@ public partial class ApplicationUsers : ComponentBase, IEventReceiver, IDisposab
         _isCreateFirstNameValid = true;
         _isCreateLastNameValid = true;
         _isCreateUserNameValid = true;
+        _isCreateContactEmailValid = true;
         _isCreatePasswordValid = true;
         _isCreateConfirmPasswordValid = true;
         _isCreateRoleValid = true;
@@ -1024,6 +1043,7 @@ public partial class ApplicationUsers : ComponentBase, IEventReceiver, IDisposab
         _editValidationActive = false;
         _isEditFirstNameValid = true;
         _isEditLastNameValid = true;
+        _isEditContactEmailValid = true;
         _isEditRoleValid = true;
     }
 
@@ -1159,10 +1179,16 @@ public partial class ApplicationUsers : ComponentBase, IEventReceiver, IDisposab
             Organization = string.Empty,
             Title = string.Empty,
             JobFunction = string.Empty,
+            ContactEmail = string.Empty,
             TwoFactorEnabled = false,
             IsActive = true,
             SMSUserType = SMSUserType.Application
         };
+    }
+
+    private static bool IsValidOptionalEmail(string? email)
+    {
+        return Email.IsValidOptional(email);
     }
 
     // ADDED: Missing property for NewIsActive binding

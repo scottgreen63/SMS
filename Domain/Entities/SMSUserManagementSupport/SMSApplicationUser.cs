@@ -24,6 +24,7 @@ public sealed class SMSApplicationUser : BaseUser
 
     // Simple properties with public setters
     public SMSApplicationUserID ApplicationUserId { get; set; }
+    public string ContactEmail { get; set; } = string.Empty;
    
 }
 

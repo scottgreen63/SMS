@@ -57,6 +57,20 @@ public sealed class NotificationsScanService : INotificationsScanService
         }
 
         var pendingEvents = pendingResult.Value?.ToList() ?? new List<QueuedEvent>();
+        var mitigationHistoryResult = await _eventQueueService.GetQueuedEventsAsync(
+            status: null,
+            eventType: EventCategory.IntegrationEvent,
+            maxResults: 5000).ConfigureAwait(false);
+
+        if (mitigationHistoryResult.IsFailure)
+        {
+            _logger.LogApplicationWarning("Mitigation target-date scan failed to load queue history for throttling.");
+            return Result.Failure<int>(mitigationHistoryResult.Error ?? new Error("MITIGATION_SCAN_HISTORY_LOAD_FAILED", "Failed to load mitigation notification history for throttling."));
+        }
+
+        var mitigationHistory = mitigationHistoryResult.Value?.ToList() ?? new List<QueuedEvent>();
+        var mitigationThrottleWindow = ResolveMitigationNotificationThrottleWindow();
+        var now = DateTime.Now;
         var queuedCount = 0;
 
         var daysInAdvance = _configuration.GetValue<int?>("NotificationEvents:MitigationTargetDateNotification:Schedule:DaysInAdvance") ?? 14;
@@ -103,6 +117,15 @@ public sealed class NotificationsScanService : INotificationsScanService
                 continue;
             }
 
+            if (HasRecentMitigationTargetDateNotificationWithinThrottleWindow(mitigationHistory, mitigationCode, now, mitigationThrottleWindow))
+            {
+                _logger.LogApplicationInformation(
+                    "Skipped mitigation target-date notification for mitigation {MitigationCode} because a notification exists within the configured {ThrottleHours}-hour throttle window.",
+                    mitigationCode,
+                    mitigationThrottleWindow.TotalHours);
+                continue;
+            }
+
             await CancelStaleMitigationTargetDatePendingEventsAsync(
                 pendingEvents,
                 mitigationCode,
@@ -122,7 +145,9 @@ public sealed class NotificationsScanService : INotificationsScanService
             if (publishResult.IsSuccess)
             {
                 queuedCount++;
-                pendingEvents.Add(QueuedEvent.FromIntegrationEvent(emailEvent, triggeredBy));
+                var queuedEvent = QueuedEvent.FromIntegrationEvent(emailEvent, triggeredBy);
+                pendingEvents.Add(queuedEvent);
+                mitigationHistory.Add(queuedEvent);
             }
         }
 
@@ -328,6 +353,27 @@ public sealed class NotificationsScanService : INotificationsScanService
             return Result.Success();
         }
 
+        var mitigationHistoryResult = await _eventQueueService.GetQueuedEventsAsync(
+            status: null,
+            eventType: EventCategory.IntegrationEvent,
+            maxResults: 5000).ConfigureAwait(false);
+
+        if (mitigationHistoryResult.IsFailure)
+        {
+            return Result.Failure(mitigationHistoryResult.Error ?? new Error("MITIGATION_HISTORY_LOAD_FAILED", "Failed to load mitigation notification history for throttling."));
+        }
+
+        var mitigationThrottleWindow = ResolveMitigationNotificationThrottleWindow();
+        var mitigationHistory = mitigationHistoryResult.Value ?? [];
+        if (HasRecentMitigationTargetDateNotificationWithinThrottleWindow(mitigationHistory, mitigationCode, DateTime.Now, mitigationThrottleWindow))
+        {
+            _logger.LogApplicationInformation(
+                "Skipped mitigation update notification for mitigation {MitigationCode} because a notification exists within the configured {ThrottleHours}-hour throttle window.",
+                mitigationCode,
+                mitigationThrottleWindow.TotalHours);
+            return Result.Success();
+        }
+
         var emailEvent = BuildMitigationEmailEvent(mitigation, reportId, recipientEmailResult.Value, timingState, daysInAdvance, hoursBefore);
         return await _eventBus.PublishIntegrationEventAsync(emailEvent, EventExecutionMode.Manual, cancellationToken).ConfigureAwait(false);
     }
@@ -365,15 +411,31 @@ public sealed class NotificationsScanService : INotificationsScanService
         }
 
         var pendingEvents = pendingEventsResult.Value?.ToList() ?? new List<QueuedEvent>();
-        var thresholdHours = _configuration.GetValue<int?>("NotificationEvents:HazardSubmissionStatusEscalation:Schedule:StatusEscalationThresholdHours") ?? 48;
-        if (thresholdHours <= 0)
+        var escalationHistoryResult = await _eventQueueService.GetQueuedEventsAsync(
+            status: null,
+            eventType: EventCategory.IntegrationEvent,
+            maxResults: 5000).ConfigureAwait(false);
+
+        if (escalationHistoryResult.IsFailure)
         {
-            thresholdHours = 48;
+            return Result.Failure<int>(escalationHistoryResult.Error ?? new Error("REPORT_STATUS_ESCALATION_HISTORY_LOAD_FAILED", "Failed to load report status escalation history for throttling."));
         }
 
+        var escalationHistory = escalationHistoryResult.Value?.ToList() ?? new List<QueuedEvent>();
+        var thresholdHours = ResolveReportStatusEscalationThresholdHours();
+        var throttleHours = ResolveReportStatusEscalationThrottleHours();
+
+        var throttleWindow = TimeSpan.FromHours(throttleHours);
+
         var executionMode = ResolveReportExecutionMode();
-        var nowUtc = DateTime.Now;
+        var nowLocal = DateTime.Now;
         var queuedCount = 0;
+
+        _logger.LogApplicationInformation(
+            "Report status escalation scan using threshold {ThresholdHours} hour(s), throttle {ThrottleHours} hour(s), execution mode {ExecutionMode}.",
+            thresholdHours,
+            throttleHours,
+            executionMode);
 
         foreach (var report in reportsResult.Value)
         {
@@ -382,9 +444,9 @@ public sealed class NotificationsScanService : INotificationsScanService
                 continue;
             }
 
-            var createdUtc = (report.CreatedDate ?? report.SubmittedDate).ToUniversalTime();
-            var dueUtc = createdUtc.AddHours(thresholdHours);
-            if (dueUtc > nowUtc)
+            var createdLocal = report.CreatedDate ?? report.SubmittedDate;
+            var dueLocal = createdLocal.AddHours(thresholdHours);
+            if (dueLocal > nowLocal)
             {
                 continue;
             }
@@ -427,6 +489,15 @@ public sealed class NotificationsScanService : INotificationsScanService
                 continue;
             }
 
+            if (HasRecentReportStatusEscalationWithinThrottleWindow(escalationHistory, reportCode, nowLocal, throttleWindow))
+            {
+                _logger.LogApplicationInformation(
+                    "Skipped report status escalation notification for report {ReportCode} because a notification exists within the configured {ThrottleHours}-hour throttle window.",
+                    reportCode,
+                    throttleHours);
+                continue;
+            }
+
             var hazardResult = await _mediator.SendAsync(
                 new GetHazardsByReportCodeQuery(new ReportID(reportCode)),
                 cancellationToken).ConfigureAwait(false);
@@ -440,7 +511,7 @@ public sealed class NotificationsScanService : INotificationsScanService
                 primaryHazard,
                 recipientGroups,
                 thresholdHours,
-                dueUtc);
+                dueLocal);
 
             var publishResult = await _eventBus.PublishIntegrationEventAsync(escalationEvent, executionMode, cancellationToken).ConfigureAwait(false);
             if (!publishResult.IsSuccess)
@@ -450,6 +521,7 @@ public sealed class NotificationsScanService : INotificationsScanService
             }
 
             pendingEvents.Add(QueuedEvent.FromIntegrationEvent(escalationEvent, triggeredBy));
+            escalationHistory.Add(QueuedEvent.FromIntegrationEvent(escalationEvent, triggeredBy));
             queuedCount++;
         }
 
@@ -575,6 +647,93 @@ public sealed class NotificationsScanService : INotificationsScanService
             && eventData.Contains("MitigationTargetDateNotification", StringComparison.OrdinalIgnoreCase)
             && eventData.Contains(mitigationCode, StringComparison.OrdinalIgnoreCase);
 
+    private TimeSpan ResolveMitigationNotificationThrottleWindow()
+    {
+        var throttleHours = _configuration.GetValue<int?>("NotificationEvents:MitigationTargetDateNotification:Schedule:MinimumHoursBetweenNotifications") ?? 24;
+        if (throttleHours <= 0)
+        {
+            throttleHours = 24;
+        }
+
+        return TimeSpan.FromHours(throttleHours);
+    }
+
+    private int ResolveReportStatusEscalationThresholdHours()
+    {
+        var configuredThreshold = _configuration.GetValue<int?>("NotificationEvents:HazardSubmissionStatusEscalation:Schedule:StatusEscalationThresholdHours");
+        if (!configuredThreshold.HasValue)
+        {
+            _logger.LogApplicationWarning(
+                "HazardSubmissionStatusEscalation threshold is missing. Defaulting to 48 hours.");
+            return 48;
+        }
+
+        if (configuredThreshold.Value < 0)
+        {
+            _logger.LogApplicationWarning(
+                "HazardSubmissionStatusEscalation threshold {ThresholdHours} is invalid. Defaulting to 48 hours.",
+                configuredThreshold.Value);
+            return 48;
+        }
+
+        return configuredThreshold.Value;
+    }
+
+    private int ResolveReportStatusEscalationThrottleHours()
+    {
+        var configuredThrottle = _configuration.GetValue<int?>("NotificationEvents:HazardSubmissionStatusEscalation:Schedule:MinimumHoursBetweenNotifications");
+        if (!configuredThrottle.HasValue)
+        {
+            _logger.LogApplicationWarning(
+                "HazardSubmissionStatusEscalation minimum-hours-between-notifications is missing. Defaulting to 24 hours.");
+            return 24;
+        }
+
+        if (configuredThrottle.Value <= 0)
+        {
+            _logger.LogApplicationWarning(
+                "HazardSubmissionStatusEscalation minimum-hours-between-notifications {ThrottleHours} is invalid. Defaulting to 24 hours.",
+                configuredThrottle.Value);
+            return 24;
+        }
+
+        return configuredThrottle.Value;
+    }
+
+    private static bool HasRecentMitigationTargetDateNotificationWithinThrottleWindow(
+        IEnumerable<QueuedEvent> mitigationHistory,
+        string mitigationCode,
+        DateTime now,
+        TimeSpan throttleWindow)
+    {
+        if (mitigationHistory is null
+            || string.IsNullOrWhiteSpace(mitigationCode)
+            || throttleWindow <= TimeSpan.Zero)
+        {
+            return false;
+        }
+
+        var windowStart = now.Subtract(throttleWindow);
+
+        return mitigationHistory
+            .Where(qe => IsMitigationTargetDateNotificationAnyTiming(qe.EventData, mitigationCode))
+            .Where(qe => qe.Status == QueuedEventStatus.Pending
+                || qe.Status == QueuedEventStatus.Processing
+                || qe.Status == QueuedEventStatus.Processed)
+            .Select(GetMitigationNotificationEffectiveTimestamp)
+            .Any(ts => ts >= windowStart);
+    }
+
+    private static DateTime GetMitigationNotificationEffectiveTimestamp(QueuedEvent queuedEvent)
+    {
+        if (queuedEvent.Status == QueuedEventStatus.Processed && queuedEvent.ProcessedAt.HasValue)
+        {
+            return queuedEvent.ProcessedAt.Value;
+        }
+
+        return queuedEvent.QueuedAt;
+    }
+
     private static bool IsNeedsValidation(string? status)
         => string.Equals(status, ReportStatus.NeedsValidation.Value, StringComparison.OrdinalIgnoreCase)
            || string.Equals(status, ReportStatus.NeedsValidation.Name, StringComparison.OrdinalIgnoreCase);
@@ -603,6 +762,40 @@ public sealed class NotificationsScanService : INotificationsScanService
            && eventData.Contains(reportCode, StringComparison.OrdinalIgnoreCase)
            && (eventData.Contains("HazardSubmissionStatusEscalation", StringComparison.OrdinalIgnoreCase)
                || eventData.Contains("SMS Hazard Report Inaction", StringComparison.OrdinalIgnoreCase));
+
+    private static bool HasRecentReportStatusEscalationWithinThrottleWindow(
+        IEnumerable<QueuedEvent> escalationHistory,
+        string reportCode,
+        DateTime now,
+        TimeSpan throttleWindow)
+    {
+        if (escalationHistory is null
+            || string.IsNullOrWhiteSpace(reportCode)
+            || throttleWindow <= TimeSpan.Zero)
+        {
+            return false;
+        }
+
+        var windowStart = now.Subtract(throttleWindow);
+
+        return escalationHistory
+            .Where(qe => IsPendingReportStatusEscalation(qe, reportCode))
+            .Where(qe => qe.Status == QueuedEventStatus.Pending
+                || qe.Status == QueuedEventStatus.Processing
+                || qe.Status == QueuedEventStatus.Processed)
+            .Select(GetReportEscalationEffectiveTimestamp)
+            .Any(ts => ts >= windowStart);
+    }
+
+    private static DateTime GetReportEscalationEffectiveTimestamp(QueuedEvent queuedEvent)
+    {
+        if (queuedEvent.Status == QueuedEventStatus.Processed && queuedEvent.ProcessedAt.HasValue)
+        {
+            return queuedEvent.ProcessedAt.Value;
+        }
+
+        return queuedEvent.QueuedAt;
+    }
 
     private static bool IsPendingReportNotification(QueuedEvent queuedEvent, string reportCode)
     {

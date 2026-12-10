@@ -485,7 +485,7 @@ public partial class NavMenu
         }
 
         var currentUri = _navigation.ToAbsoluteUri(_navigation.Uri);
-        var hasOwnedLocks = _recordLockLeaseCoordinator.GetOwnedLockKeys().Any();
+        var hasOwnedLocks = HasActiveOwnedLocks();
 
         if (!hasOwnedLocks)
         {
@@ -506,6 +506,34 @@ public partial class NavMenu
         }
 
         return Task.FromResult(false);
+    }
+
+    private bool HasActiveOwnedLocks()
+    {
+        var ownedLockKeys = _recordLockLeaseCoordinator.GetOwnedLockKeys()
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (ownedLockKeys.Count == 0)
+        {
+            return false;
+        }
+
+        var activeLocks = RecordLockStateStore.GetActiveLocks();
+        if (activeLocks.Count == 0)
+        {
+            return false;
+        }
+
+        var currentUserCode = _currentUserService?.UserCode;
+        if (string.IsNullOrWhiteSpace(currentUserCode))
+        {
+            return activeLocks.Any(x => ownedLockKeys.Contains(x.LockKey));
+        }
+
+        return activeLocks.Any(x => ownedLockKeys.Contains(x.LockKey)
+            && string.Equals(x.LockedByUserCode, currentUserCode, StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task<bool> ConfirmLockReleaseBeforeNavigationAsync()

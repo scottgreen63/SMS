@@ -33,6 +33,21 @@ public sealed class Email : BaseValueObject
             .Map(value => new Email(value));
     }
 
+    public static bool IsValid(string? email)
+    {
+        return Create(email).IsSuccess;
+    }
+
+    public static bool IsValidOptional(string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return true;
+        }
+
+        return IsValid(email);
+    }
+
     public static implicit operator string(Email email) => email.Value;
 
     public override string ToString() => Value;

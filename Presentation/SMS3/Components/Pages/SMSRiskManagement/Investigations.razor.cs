@@ -1,8 +1,11 @@
 
 using SMS_Application.Interfaces;
+using SMS_Application.Common;
+using SMS_Application.Services;
 using SMS_Domain.Enums;
 using SMS_Domain.Errors;
 using SMS_Domain.Events;
+using System.Text.Json;
 
 using SMS_Shared.Configuration;
 
@@ -51,6 +54,9 @@ public partial class Investigations : ComponentBase, IDisposable
     private string _returnToValidationMessage = string.Empty;
     private InvestigationEditableState? _originalInvestigationState;
     private string _activeInvestigationLockKey = string.Empty;
+    private string _activeReportGraphLockKey = string.Empty;
+    private string _lockOwnerToken = string.Empty;
+    private bool _isNavigatingAway;
 
     private string InvestigationStatusId { get; set; } = string.Empty;
 
@@ -117,6 +123,11 @@ public partial class Investigations : ComponentBase, IDisposable
         return $"Investigation:{investigationCode?.Trim()}";
     }
 
+    private static string BuildReportGraphLockKey(string reportCode)
+    {
+        return LiveUpdateRecordLock.BuildKey(reportCode);
+    }
+
     private async Task<bool> TryAcquireInvestigationLockAsync(string action)
     {
         if (string.IsNullOrWhiteSpace(InvestigationId))
@@ -142,24 +153,68 @@ public partial class Investigations : ComponentBase, IDisposable
 
     private async Task ReleaseActiveInvestigationLockAsync(string action)
     {
-        var lockKey = _activeInvestigationLockKey;
-        if (string.IsNullOrWhiteSpace(lockKey) && !string.IsNullOrWhiteSpace(InvestigationId))
+        var investigationLockKey = _activeInvestigationLockKey;
+        if (string.IsNullOrWhiteSpace(investigationLockKey) && !string.IsNullOrWhiteSpace(InvestigationId))
         {
-            lockKey = BuildInvestigationLockKey(InvestigationId);
+            investigationLockKey = BuildInvestigationLockKey(InvestigationId);
         }
 
-        if (string.IsNullOrWhiteSpace(lockKey))
+        var reportGraphLockKey = _activeReportGraphLockKey;
+        if (string.IsNullOrWhiteSpace(reportGraphLockKey) && !string.IsNullOrWhiteSpace(InvestigationEntity?.ReportCode))
+        {
+            reportGraphLockKey = BuildReportGraphLockKey(InvestigationEntity.ReportCode);
+        }
+
+        if (string.IsNullOrWhiteSpace(investigationLockKey) && string.IsNullOrWhiteSpace(reportGraphLockKey))
         {
             return;
         }
 
         _activeInvestigationLockKey = string.Empty;
-        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
-            BuildCurrentSessionKey(),
-            lockKey,
-            _currentUserService?.UserCode,
-            PublishInvestigationLockAsync,
-            action);
+        _activeReportGraphLockKey = string.Empty;
+
+        if (!string.IsNullOrWhiteSpace(investigationLockKey))
+        {
+            await ReleaseLockKeyAsync(investigationLockKey, action);
+        }
+
+        if (!string.IsNullOrWhiteSpace(reportGraphLockKey)
+            && !string.Equals(reportGraphLockKey, investigationLockKey, StringComparison.OrdinalIgnoreCase)
+            && ShouldReleaseReportGraphLock(reportGraphLockKey))
+        {
+            await ReleaseLockKeyAsync(reportGraphLockKey, action);
+        }
+    }
+
+    private bool ShouldReleaseReportGraphLock(string lockKey)
+    {
+        if (string.IsNullOrWhiteSpace(lockKey) || string.IsNullOrWhiteSpace(_currentUserService?.UserCode))
+        {
+            return false;
+        }
+
+        var activeLock = RecordLockStateStore.GetActiveLocks()
+            .FirstOrDefault(x => string.Equals(x.LockKey, lockKey, StringComparison.OrdinalIgnoreCase));
+
+        return activeLock is not null
+               && string.Equals(activeLock.LockedByUserCode, _currentUserService.UserCode, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task ReleaseLockKeyAsync(string lockKey, string action)
+    {
+        try
+        {
+            await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+                BuildCurrentSessionKey(),
+                lockKey,
+                _currentUserService?.UserCode,
+                PublishInvestigationLockAsync,
+                action);
+        }
+        finally
+        {
+            RecordLockStateStore.SetReleased(lockKey);
+        }
     }
 
     private async Task PublishInvestigationLockAsync(string lockKey, bool isLocked, string action)
@@ -178,7 +233,12 @@ public partial class Investigations : ComponentBase, IDisposable
 
     private string BuildCurrentSessionKey()
     {
-        return $"investigations:{_currentUserService?.UserCode}:{GetHashCode()}";
+        if (string.IsNullOrWhiteSpace(_lockOwnerToken))
+        {
+            _lockOwnerToken = $"investigations:{_currentUserService?.UserCode}:{GetHashCode()}";
+        }
+
+        return _lockOwnerToken;
     }
 
     #endregion
@@ -194,7 +254,7 @@ public partial class Investigations : ComponentBase, IDisposable
             {
                 await _notificationHelper.ShowErrorAsync("Investigation ID is required");
                 _logger.LogError("Investigation ID is null or empty");
-                _navigation.NavigateToSecure("/Listings/Investigations");
+                _navigation.NavigateToSecure("/SMSListings/Investigations");
                 return;
             }
 
@@ -227,7 +287,7 @@ public partial class Investigations : ComponentBase, IDisposable
             {
                 _logger.LogError("Investigation {InvestigationId} not found: {Error}",InvestigationId, investigationResult.Error?.Message);
                 await _notificationHelper.ShowErrorAsync($"Investigation not found: {investigationResult.Error?.Message}");
-                _navigation.NavigateToSecure("/Listings/Investigations");
+                _navigation.NavigateToSecure("/SMSListings/Investigations");
             }
         }
         catch (Exception ex)
@@ -346,44 +406,75 @@ public partial class Investigations : ComponentBase, IDisposable
     #endregion
 
     #region Investigation Actions
-    private async Task SaveInvestigation()
+    private async Task<bool> SaveInvestigation()
     {
         try
         {
-            if (InvestigationEntity is null) return;
+            if (InvestigationEntity is null)
+            {
+                return false;
+            }
 
             IsSaving = true;
             StateHasChanged();
 
+            var previousAssignedInvestigatorId = _originalInvestigationState?.AssignedInvestigatorId;
+            var assignedInvestigatorChanged = HasAssignedInvestigatorChanged(previousAssignedInvestigatorId, InvestigationEntity.AssignedInvestigatorId);
+
+            InvestigationEntity.UpdatedBy = _currentUserService?.UserCode;
+            InvestigationEntity.UpdatedDate = DateTime.Now;
+
             if(InvestigationEntity.Status == InvestigationStatus.InvestigationComplete)
             {
                 InvestigationEntity.CompletedDate = DateTime.Now;
-                InvestigationEntity.UpdatedBy = _currentUserService?.UserCode;
-                InvestigationEntity.UpdatedDate = DateTime.Now;  
             }
 
             var updateCommand = new UpdateInvestigationCommand(InvestigationEntity);
-            var result = await _mediator.SendAsync(updateCommand, CancellationToken.None);
+            using var saveTimeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            var result = await _mediator.SendAsync(updateCommand, saveTimeoutCts.Token);
 
             if (result.IsSuccess)
             {
-                await _notificationHelper.ShowSuccessAsync("Investigation updated successfully");
+                _ = _notificationHelper.ShowSuccessAsync("Investigation updated successfully");
                 _logger.LogInformation("Investigation {Code} updated successfully", InvestigationEntity.Code);
+                InvestigationEntity = result.Value ?? InvestigationEntity;
+                InvestigationStatusId = InvestigationEntity.Status?.Value ?? InvestigationStatusId;
+                if (string.IsNullOrWhiteSpace(InvestigationEntity.DecisionType))
+                {
+                    InvestigationEntity.DecisionType = "UNKNOWN";
+                }
 
-                // Refresh the investigation data
-                await LoadInvestigationData();
+                if (assignedInvestigatorChanged)
+                {
+                    var assignmentNotificationQueued = await QueueInvestigatorAssignmentNotificationAsync(InvestigationEntity, previousAssignedInvestigatorId);
+                    if (!assignmentNotificationQueued)
+                    {
+                        _ = _notificationHelper.ShowWarningAsync("Investigator assignment was saved, but notification email could not be queued.");
+                    }
+                }
+
+                _originalInvestigationState = CaptureCurrentInvestigationState();
+                return true;
             }
             else
             {
                 await _notificationHelper.ShowErrorAsync($"Failed to update investigation: {result.Error?.Message}");
                 _logger.LogError("Failed to update investigation {Code}: {Error}",
                     InvestigationEntity.Code, result.Error?.Message);
+                return false;
             }
+        }
+        catch (OperationCanceledException ex)
+        {
+            _logger.LogWarning(ex, "Investigation save timed out for {Code}", InvestigationEntity?.Code);
+            await _notificationHelper.ShowErrorAsync("Save Changes timed out. Please try again.");
+            return false;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error saving investigation");
             await _notificationHelper.ShowErrorAsync("Error saving investigation");
+            return false;
         }
         finally
         {
@@ -428,7 +519,12 @@ public partial class Investigations : ComponentBase, IDisposable
             if (confirmed == true)
             {
                 InvestigationEntity.Status = InvestigationStatus.InvestigationComplete;
-                await SaveInvestigation();
+                var saved = await SaveInvestigation();
+                if (!saved)
+                {
+                    return;
+                }
+
                 await _notificationHelper.ShowSuccessAsync("Investigation completed successfully");
 
                 // Navigate based on decision type
@@ -526,9 +622,14 @@ public partial class Investigations : ComponentBase, IDisposable
             else
             {
                 // For other decisions, just save normally
-                await SaveInvestigation();
+                var saved = await SaveInvestigation();
+                if (!saved)
+                {
+                    return;
+                }
+
                 showDecisionForm = false;
-                await _notificationHelper.ShowSuccessAsync("Investigation decision recorded");
+                await NavigateToListings();
             }
         }
         catch (Exception ex)
@@ -563,7 +664,11 @@ public partial class Investigations : ComponentBase, IDisposable
             InvestigationEntity.Status = InvestigationStatus.InvestigationComplete;
 
             // Step 2: Save the completed investigation
-            await SaveInvestigation();
+            var saved = await SaveInvestigation();
+            if (!saved)
+            {
+                return;
+            }
 
             // Step 3: Find and reset the existing ReportValidation
             if (!string.IsNullOrEmpty(InvestigationEntity.ReportCode))
@@ -761,6 +866,324 @@ public partial class Investigations : ComponentBase, IDisposable
             return false;
         }
         return true;
+    }
+
+    private static bool HasAssignedInvestigatorChanged(string? previousAssignedInvestigatorId, string? currentAssignedInvestigatorId)
+    {
+        var previous = previousAssignedInvestigatorId?.Trim() ?? string.Empty;
+        var current = currentAssignedInvestigatorId?.Trim() ?? string.Empty;
+
+        return !string.Equals(previous, current, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<bool> QueueInvestigatorAssignmentNotificationAsync(Investigation investigation, string? previousAssignedInvestigatorId)
+    {
+        try
+        {
+            if (investigation is null || string.IsNullOrWhiteSpace(investigation.Code))
+            {
+                _logger.LogWarning("Skipping investigator assignment notification because investigation context is missing.");
+                return false;
+            }
+
+            var assignedInvestigatorCode = investigation.AssignedInvestigatorId?.Trim();
+            if (string.IsNullOrWhiteSpace(assignedInvestigatorCode))
+            {
+                _logger.LogWarning("Skipping investigator assignment notification for {InvestigationCode}: no investigator is assigned.", investigation.Code);
+                return false;
+            }
+
+            var (toRecipients, ccRecipients) = await BuildInvestigationNotificationRecipientsAsync(assignedInvestigatorCode);
+            if (toRecipients.Count == 0)
+            {
+                _logger.LogWarning("Investigator assignment notification skipped for {InvestigationCode}: assigned investigator ContactEmail could not be resolved.", investigation.Code);
+                return false;
+            }
+
+            var assignedInvestigatorLabel = ResolveInvestigatorDisplayName(assignedInvestigatorCode);
+            var previousInvestigatorLabel = ResolveInvestigatorDisplayName(previousAssignedInvestigatorId);
+            var smartLabel = string.IsNullOrWhiteSpace(assignedInvestigatorLabel)
+                ? "SMS Investigation Assigned"
+                : $"SMS Investigation Assigned to {assignedInvestigatorLabel}";
+
+            var cancelledCount = await CancelSupersededPendingInvestigatorAssignmentNotificationsAsync(investigation);
+            if (cancelledCount > 0)
+            {
+                _logger.LogInformation(
+                    "Cancelled {CancelledCount} pending investigator assignment notification(s) for report {ReportCode} and investigation {InvestigationCode} before queueing latest assignment event.",
+                    cancelledCount,
+                    investigation.ReportCode,
+                    investigation.Code);
+            }
+
+            var subject = $"SMS Investigation Assigned - {investigation.Code} / {(investigation.HazardCode ?? string.Empty)}";
+            var body = BuildInvestigatorAssignmentEmailHtml(investigation, assignedInvestigatorLabel, previousInvestigatorLabel);
+
+            var emailEvent = new EmailNotificationEvent(
+                toRecipients: toRecipients,
+                subject: subject,
+                body: body,
+                isHtmlContent: true,
+                reportId: investigation.ReportCode ?? string.Empty,
+                workflowType: "InvestigationCreatedFromValidation",
+                relatedEntityType: "Investigation",
+                relatedEntityId: investigation.Code,
+                ccRecipients: ccRecipients,
+                emailMetadata: new Dictionary<string, object>
+                {
+                    { "ReportCode", investigation.ReportCode ?? string.Empty },
+                    { "HazardCode", investigation.HazardCode ?? string.Empty },
+                    { "InvestigationCode", investigation.Code },
+                    { "IsExistingInvestigation", true },
+                    { "LeadInvestigatorUserCode", assignedInvestigatorCode },
+                    { "PreviousLeadInvestigatorUserCode", previousAssignedInvestigatorId?.Trim() ?? string.Empty },
+                    { "SmartLabel", smartLabel },
+                    { "AllowDirectToRecipients", true }
+                });
+
+            var executionMode = ResolveInvestigationNotificationExecutionMode();
+            var publishResult = await _eventBus.PublishIntegrationEventAsync(emailEvent, executionMode, CancellationToken.None);
+            if (publishResult.IsFailure)
+            {
+                _logger.LogWarning(
+                    "Failed to queue investigator assignment notification for {InvestigationCode}: {Error}",
+                    investigation.Code,
+                    publishResult.Error?.Message ?? "Unknown queue error");
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unexpected error while queueing investigator assignment notification for investigation {InvestigationCode}", investigation?.Code);
+            return false;
+        }
+    }
+
+    private async Task<int> CancelSupersededPendingInvestigatorAssignmentNotificationsAsync(Investigation investigation)
+    {
+        if (investigation is null
+            || string.IsNullOrWhiteSpace(investigation.ReportCode)
+            || string.IsNullOrWhiteSpace(investigation.Code))
+        {
+            return 0;
+        }
+
+        var pendingResult = await _mediator.SendAsync(
+            new GetQueuedEventsQuery(QueuedEventStatus.Pending, EventCategory.IntegrationEvent, 5000),
+            CancellationToken.None);
+
+        if (pendingResult.IsFailure || pendingResult.Value is null)
+        {
+            _logger.LogWarning(
+                "Unable to query pending integration events while pruning investigator assignment notifications for report {ReportCode} investigation {InvestigationCode}: {Error}",
+                investigation.ReportCode,
+                investigation.Code,
+                pendingResult.Error?.Message ?? "Unknown error");
+            return 0;
+        }
+
+        var matchingQueueCodes = pendingResult.Value
+            .Where(x => IsSupersededInvestigatorAssignmentNotification(x, investigation))
+            .Select(x => x.QueueCode)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (matchingQueueCodes.Count == 0)
+        {
+            return 0;
+        }
+
+        var cancelledCount = 0;
+        var cancelledBy = string.IsNullOrWhiteSpace(_currentUserService?.UserCode)
+            ? "InvestigationReassignment"
+            : _currentUserService.UserCode;
+
+        foreach (var queueCode in matchingQueueCodes)
+        {
+            var cancelResult = await _mediator.SendAsync(new CancelQueuedEventCommand(queueCode, cancelledBy), CancellationToken.None);
+            if (cancelResult.IsSuccess)
+            {
+                cancelledCount++;
+            }
+            else
+            {
+                _logger.LogWarning(
+                    "Failed to cancel superseded pending investigator assignment queue event {QueueCode} for report {ReportCode} investigation {InvestigationCode}: {Error}",
+                    queueCode,
+                    investigation.ReportCode,
+                    investigation.Code,
+                    cancelResult.Error?.Message ?? "Unknown error");
+            }
+        }
+
+        return cancelledCount;
+    }
+
+    private static bool IsSupersededInvestigatorAssignmentNotification(QueuedEvent queuedEvent, Investigation investigation)
+    {
+        if (queuedEvent is null
+            || investigation is null
+            || string.IsNullOrWhiteSpace(queuedEvent.QueueCode)
+            || !string.Equals(queuedEvent.EventType, SMS_Domain.Enums.EventType.EmailNotification.Value, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(queuedEvent.ReportId?.Trim(), investigation.ReportCode?.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(queuedEvent.EventData))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(queuedEvent.EventData);
+            var root = doc.RootElement;
+
+            var workflowType = TryGetStringProperty(root, "WorkflowType", "workflowType");
+            if (!string.Equals(workflowType?.Trim(), "InvestigationCreatedFromValidation", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var relatedEntityType = TryGetStringProperty(root, "RelatedEntityType", "relatedEntityType");
+            if (!string.Equals(relatedEntityType?.Trim(), "Investigation", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var relatedEntityId = TryGetStringProperty(root, "RelatedEntityId", "relatedEntityId");
+            if (string.IsNullOrWhiteSpace(relatedEntityId))
+            {
+                return false;
+            }
+
+            return string.Equals(relatedEntityId.Trim(), investigation.Code.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? TryGetStringProperty(JsonElement root, string primaryPropertyName, string secondaryPropertyName)
+    {
+        if (root.TryGetProperty(primaryPropertyName, out var primary) && primary.ValueKind == JsonValueKind.String)
+        {
+            return primary.GetString();
+        }
+
+        if (root.TryGetProperty(secondaryPropertyName, out var secondary) && secondary.ValueKind == JsonValueKind.String)
+        {
+            return secondary.GetString();
+        }
+
+        return null;
+    }
+
+    private EventExecutionMode ResolveInvestigationNotificationExecutionMode()
+    {
+        var configuredMode = _configuration.GetValue<string>("NotificationEvents:InvestigationCreatedFromValidation:Channels:Email:ExecutionMode");
+
+        if (Enum.TryParse<EventExecutionMode>(configuredMode, ignoreCase: true, out var executionMode))
+        {
+            return executionMode;
+        }
+
+        _logger.LogWarning(
+            "Invalid or missing execution mode for InvestigationCreatedFromValidation email notification: {ConfiguredMode}. Defaulting to Manual.",
+            configuredMode ?? "(null)");
+
+        return EventExecutionMode.Manual;
+    }
+
+    private async Task<(List<string> ToRecipients, List<string> CcRecipients)> BuildInvestigationNotificationRecipientsAsync(string assignedInvestigatorCode)
+    {
+        var toRecipients = new List<string>();
+        var ccRecipients = new List<string>();
+
+        var investigator = AvailableInvestigators.FirstOrDefault(x => string.Equals(x.Code, assignedInvestigatorCode, StringComparison.OrdinalIgnoreCase));
+        var contactEmail = investigator?.ContactEmail?.Trim();
+
+        if (string.IsNullOrWhiteSpace(contactEmail))
+        {
+            var userResult = await _mediator.SendAsync(new GetSMSApplicationUserByCodeQuery(assignedInvestigatorCode), CancellationToken.None);
+            if (userResult.IsSuccess && userResult.Value is not null)
+            {
+                contactEmail = userResult.Value.ContactEmail?.Trim();
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(contactEmail))
+        {
+            toRecipients.Add(contactEmail);
+        }
+        else
+        {
+            _logger.LogWarning("Assigned investigator {InvestigatorCode} does not have a ContactEmail configured.", assignedInvestigatorCode);
+        }
+
+        var investigatorsGroupCode = _configuration.GetInvestigatorsGroupCode();
+        if (string.IsNullOrWhiteSpace(investigatorsGroupCode))
+        {
+            _logger.LogWarning("ApplicationGroups:InvestigatorsGroup is not configured. Investigation notification CC recipient could not be resolved.");
+        }
+        else
+        {
+            var groupResult = await _mediator.SendAsync(new GetSMSApplicationGroupByCodeQuery(investigatorsGroupCode), CancellationToken.None);
+            if (groupResult.IsSuccess && !string.IsNullOrWhiteSpace(groupResult.Value?.ContactEmail))
+            {
+                ccRecipients.Add(groupResult.Value.ContactEmail.Trim());
+            }
+            else
+            {
+                _logger.LogWarning("Investigators group {GroupCode} does not have a ContactEmail configured.", investigatorsGroupCode);
+            }
+        }
+
+        return (
+            toRecipients
+                .Where(token => !string.IsNullOrWhiteSpace(token))
+                .Select(token => token.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+            ccRecipients
+                .Where(token => !string.IsNullOrWhiteSpace(token))
+                .Select(token => token.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList());
+    }
+
+    private string BuildInvestigatorAssignmentEmailHtml(Investigation investigation, string assignedInvestigatorLabel, string previousInvestigatorLabel)
+    {
+        return SMSEmailTemplateBuilder.BuildStandardEmail(
+            title: "Investigation Assignment Updated",
+            introHtml: $"An SMS Investigation {investigation.Code} has been assigned to {assignedInvestigatorLabel}",
+            summaryFields:
+            [
+                new SMSEmailField { Label = "Report ID", Value = investigation.ReportCode ?? string.Empty },
+                new SMSEmailField { Label = "Hazard ID", Value = investigation.HazardCode ?? string.Empty },
+                new SMSEmailField { Label = "Investigation ID", Value = investigation.Code ?? string.Empty },
+                new SMSEmailField { Label = "Assigned Investigator", Value = assignedInvestigatorLabel }
+            ],
+            sections:
+            [
+                new SMSEmailSection
+                {
+                    Title = "Assignment Context",
+                    Fields =
+                    [
+                        new SMSEmailField { Label = "Previous Investigator", Value = previousInvestigatorLabel },
+                        new SMSEmailField { Label = "Updated By", Value = _currentUserService?.UserCode ?? string.Empty },
+                        new SMSEmailField { Label = "Updated On", Value = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") },
+                        new SMSEmailField { Label = "Decision", Value = investigation.DecisionType ?? string.Empty }
+                    ]
+                }
+            ],
+            footerHtml: "This email was sent from SMS Notification Management");
     }
 
     #region Tab Handling
@@ -1039,32 +1462,50 @@ public partial class Investigations : ComponentBase, IDisposable
     /// </summary>
     private async Task NavigateToListings()
     {
-        if (!string.IsNullOrWhiteSpace(_activeInvestigationLockKey))
+        if (_isNavigatingAway)
         {
-            await ReleaseActiveInvestigationLockAsync("NavigateToListings");
-        }
-
-        var returnTarget = ReturnTo;
-
-        if (string.Equals(returnTarget, "report-processing", StringComparison.OrdinalIgnoreCase))
-        {
-            _navigation.NavigateToSecure("/SMSRiskManagement/ReportProcessing");
             return;
         }
 
-        if (string.Equals(returnTarget, "risk-registry", StringComparison.OrdinalIgnoreCase))
-        {
-            _navigation.NavigateToSecure("/SMSAssurance/RiskRegistry");
-            return;
-        }
+        _isNavigatingAway = true;
 
-        if (string.Equals(returnTarget, "report-validation", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(InvestigationEntity?.ReportCode))
+        try
         {
-            _navigation.NavigateToSecure($"/SMSRiskManagement/ReportValidation/{InvestigationEntity.ReportCode}");
-            return;
-        }
+            if (!string.IsNullOrWhiteSpace(_activeInvestigationLockKey))
+            {
+                try
+                {
+                    await ReleaseActiveInvestigationLockAsync("NavigateToListings");
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to release investigation lock before navigation for {InvestigationId}", InvestigationId);
+                }
+            }
 
-        _navigation.NavigateToSecure("/SMSListings/Investigations");
+            var returnTarget = ReturnTo;
+            var destination = "/SMSListings/Investigations";
+
+            if (string.Equals(returnTarget, "report-processing", StringComparison.OrdinalIgnoreCase))
+            {
+                destination = "/SMSRiskManagement/ReportProcessing";
+            }
+            else if (string.Equals(returnTarget, "risk-registry", StringComparison.OrdinalIgnoreCase))
+            {
+                destination = "/SMSAssurance/RiskRegistry";
+            }
+            else if (string.Equals(returnTarget, "report-validation", StringComparison.OrdinalIgnoreCase)
+                     && !string.IsNullOrWhiteSpace(InvestigationEntity?.ReportCode))
+            {
+                destination = $"/SMSRiskManagement/ReportValidation/{InvestigationEntity.ReportCode}";
+            }
+
+            _navigation.NavigateToSecure(destination);
+        }
+        finally
+        {
+            _isNavigatingAway = false;
+        }
     }
 
     private bool IsInvestigationDirty()

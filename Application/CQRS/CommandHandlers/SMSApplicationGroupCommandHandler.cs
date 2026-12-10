@@ -9,6 +9,7 @@
 //-----------------------------------------------------------------------
 
 using SMS_Domain.Entities;
+using SMS_Domain.ValueObjects;
 
 using Microsoft.Extensions.Logging;
 
@@ -40,6 +41,14 @@ public class CreateSMSApplicationGroupCommandHandler : BaseCommandBundle, IBaseR
             {
                 _logger.LogApplicationWarning("CreateSMSApplicationGroupCommand received with null application group");
                 return Result<SMSApplicationGroup>.Failure<SMSApplicationGroup>(DomainErrors.SMSApplicationGroupError.NullOrEmpty);
+            }
+
+            var createContactEmail = request.ApplicationGroup.ContactEmail?.Trim();
+            request.ApplicationGroup.ContactEmail = string.IsNullOrWhiteSpace(createContactEmail) ? null : createContactEmail;
+            if (!Email.IsValidOptional(request.ApplicationGroup.ContactEmail))
+            {
+                _logger.LogApplicationWarning("CreateSMSApplicationGroupCommand rejected due to invalid contact email for group: {GroupCode}", request.ApplicationGroup.Code);
+                return Result<SMSApplicationGroup>.Failure<SMSApplicationGroup>(DomainErrors.SMSApplicationGroupError.InvalidContactEmail);
             }
 
             var result = await _applicationGroupService.CreateSMSApplicationGroupAsync(request.ApplicationGroup, ct);
@@ -96,6 +105,14 @@ public class UpdateSMSApplicationGroupCommandHandler : BaseCommandBundle, IBaseR
             {
                 _logger.LogApplicationWarning("UpdateSMSApplicationGroupCommand received with null application group");
                 return Result<SMSApplicationGroup>.Failure<SMSApplicationGroup>(DomainErrors.SMSApplicationGroupError.NullOrEmpty);
+            }
+
+            var updateContactEmail = request.ApplicationGroup.ContactEmail?.Trim();
+            request.ApplicationGroup.ContactEmail = string.IsNullOrWhiteSpace(updateContactEmail) ? null : updateContactEmail;
+            if (!Email.IsValidOptional(request.ApplicationGroup.ContactEmail))
+            {
+                _logger.LogApplicationWarning("UpdateSMSApplicationGroupCommand rejected due to invalid contact email for group: {GroupCode}", request.ApplicationGroup.Code);
+                return Result<SMSApplicationGroup>.Failure<SMSApplicationGroup>(DomainErrors.SMSApplicationGroupError.InvalidContactEmail);
             }
 
             var result = await _applicationGroupService.UpdateSMSApplicationGroupAsync(request.ApplicationGroup, ct);

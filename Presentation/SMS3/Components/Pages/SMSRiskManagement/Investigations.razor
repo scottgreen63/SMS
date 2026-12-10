@@ -132,7 +132,7 @@ else
                                         <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
                                            <!--NEEDS SMART LABEL-->
                                             <RadzenButton Text="Cancel" Icon="close" ButtonStyle="ButtonStyle.Light"
-                                                          Click="NavigateToListings" Disabled="@IsSaving" />
+                                                          Click="NavigateToListings" />
                                             @if (_currentUserService.CanUpdate("SMS_Listings_Investigations"))
                                             {
                                                 <RadzenButton Text="Save Changes" Icon="save" ButtonStyle="ButtonStyle.Success"

@@ -139,16 +139,27 @@ public class UpdateInvestigationCommandHandler : BaseCommandBundle, IBaseRequest
                                 reportStampResult.Error?.Message ?? "Unknown error");
                         }
 
-                        var workflowSyncResult = await _workflowStatusSyncService
-                            .SyncForHazardAsync(updatedInvestigation.HazardCode, updatedInvestigation.UpdatedBy ?? updatedInvestigation.CreatedBy, ct)
-                            .ConfigureAwait(false);
-
-                        if (workflowSyncResult.IsFailure)
+                        var statusChanged = previousStatus is not null && !Equals(previousStatus, updatedInvestigation.Status);
+                        if (statusChanged)
                         {
-                            _logger.LogApplicationWarning(
-                                "Failed to sync workflow statuses after investigation update for {InvestigationCode}: {Error}",
+                            var workflowSyncResult = await _workflowStatusSyncService
+                                .SyncForHazardAsync(updatedInvestigation.HazardCode, updatedInvestigation.UpdatedBy ?? updatedInvestigation.CreatedBy, ct)
+                                .ConfigureAwait(false);
+
+                            if (workflowSyncResult.IsFailure)
+                            {
+                                _logger.LogApplicationWarning(
+                                    "Failed to sync workflow statuses after investigation update for {InvestigationCode}: {Error}",
+                                    updatedInvestigation.Code,
+                                    workflowSyncResult.Error?.Message ?? "Unknown error");
+                            }
+                        }
+                        else
+                        {
+                            _logger.LogApplicationInformation(
+                                "Skipped workflow status sync for investigation {InvestigationCode} because status did not change ({Status}).",
                                 updatedInvestigation.Code,
-                                workflowSyncResult.Error?.Message ?? "Unknown error");
+                                updatedInvestigation.Status.Value);
                         }
                     }
 

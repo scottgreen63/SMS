@@ -42,44 +42,6 @@ public partial class TechnicalAssessmentStep1
         }
     }
 
-    private static bool IsInvalid(string? value, int minLength)
-    {
-        return string.IsNullOrWhiteSpace(value) || value.Trim().Length < minLength;
-    }
-
-    private bool IsLeadAssessorInvalid()
-    {
-        return string.IsNullOrWhiteSpace(Step1?.LeadAssessor);
-    }
-
-    private string GetFieldValidation(string? text, int minLength)
-    {
-        var length = text?.Trim().Length ?? 0;
-        
-        if (length == 0)
-            return $"0/{minLength} characters";
-        else if (length < minLength)
-            return $"{length}/{minLength} characters (minimum {minLength} required)";
-        else
-            return $"{length} characters ?";
-    }
-
-    private string GetLeadAssessorValidation()
-    {
-        if (string.IsNullOrEmpty(Step1.LeadAssessor))
-        {
-            return "Please select a lead assessor";
-        }
-
-        var selectedAssessor = AvailableAssessors?.FirstOrDefault(a => a.Code == Step1.LeadAssessor);
-        if (!ReferenceEquals(selectedAssessor, null))
-        {
-            return $"Selected: {selectedAssessor.DisplayName} ?";
-        }
-
-        return "Invalid assessor selection";
-    }
-
     private async Task OnLeadAssessorChanged(object value)
     {
         if (value != null)

@@ -39,6 +39,9 @@ public static partial class Mappers
             applicationUser.FirstName = FirstName.Create(reader.GetValue<string>(FieldNames.fSMSApplicationUserFirstName)).Value;
             applicationUser.LastName = LastName.Create(reader.GetValue<string>(FieldNames.fSMSApplicationUserLastName)).Value;
             applicationUser.UserName = UserName.Create(reader.GetValue<string>(FieldNames.fSMSApplicationUserUserName)).Value;
+            applicationUser.ContactEmail = reader.HasColumn(FieldNames.fSMSApplicationUserContactEmail)
+                ? (reader.GetValue<string>(FieldNames.fSMSApplicationUserContactEmail) ?? string.Empty)
+                : string.Empty;
             applicationUser.Password = Password.FromHash(reader.GetValue<string>(FieldNames.fSMSApplicationUserPassword), reader.GetDateTime(FieldNames.fCreatedDate), false);
             applicationUser.SMSUserType = SMSUserType.FromValue(reader.GetValue<string>(FieldNames.fSMSApplicationUserTypeCode));
             applicationUser.UserRole = new SMSUserRole(new SMSUserRoleID(reader.GetValue<string>(FieldNames.fSMSUserRoleCode)));
