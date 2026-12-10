@@ -54,6 +54,7 @@ public partial class ReportListing : ComponentBase, IEventReceiver, IDisposable
     [Inject] private INotificationHelper _notificationHelper { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
+    [Inject] private IReportValidationResetService _reportValidationResetService { get; set; } = default!;
 
     // NEW: EventBus Integration
     [Inject] private IBaseEventBus _eventBus { get; set; } = default!;
@@ -2171,7 +2172,6 @@ public partial class ReportListing : ComponentBase, IEventReceiver, IDisposable
         {
             // Load associated hazards to show in confirmation
             await LoadAssociatedHazardsAsync(report.Code);
-
             var hazardCount = AssociatedHazards.Count;
 
             //var confirmationMessage = $"Are you sure you want to delete report '{report.Code}'?\n\n" +
@@ -2398,162 +2398,6 @@ public partial class ReportListing : ComponentBase, IEventReceiver, IDisposable
         _logger.LogInformation("Actions requested for report: {Code}", report.Code);
     }
 
-    private async Task<Result<bool>> ResetReportValidation(string reportCode)
-    {
-        try
-        {
-            _logger.LogInformation("Resetting ReportValidation for ReportCode: {ReportCode}", reportCode);
-            var reportId = new ReportID(reportCode);
-
-            var queryHazard = new GetHazardsByReportCodeQuery(new ReportID(reportCode));
-            var hazardResult = await _mediator.SendAsync(queryHazard, CancellationToken.None);
-
-            if (hazardResult.IsSuccess && hazardResult.Value is not null)
-            {
-                var hazards = hazardResult.Value;
-                foreach (Hazard hazard in hazards)
-                {
-                    hazard.HazardRiskLevel = RiskLevel.Unkonwn;
-                    hazard.InitialAverageScore = 0;
-                    hazard.ResidualAverageScore = 0;
-                    hazard.ResidualRiskMatrixCode = "TBD";
-                    hazard.InitialRiskMatrixCode = "TBD";
-                    var cmdHazardReset = new ResetHazardScoresCommand(hazard);
-                    var hazardResetResult = await _mediator.SendAsync(cmdHazardReset, CancellationToken.None);
-
-                    if (!hazardResetResult.IsSuccess)
-                    {
-                        throw new InvalidOperationException($"Failed to reset hazard scores for {hazard.Code}: {hazardResetResult.Error?.Message}");
-                    }
-
-
-                }
-            }
-
-
-            var validationQuery = new GetReportValidationByReportIdQuery(reportId);
-            var validationResult = await _mediator.SendAsync(validationQuery, CancellationToken.None);
-            if (validationResult.IsSuccess && validationResult.Value is not null)
-            {
-                var validation = validationResult.Value;
-                var cmd = new ResetReportValidationCommand(new ReportValidationID(validation.Code));
-                var cmdReset = await _mediator.SendAsync(cmd, CancellationToken.None);
-
-                if (cmdReset.IsSuccess)
-                {
-                    var flowControl = await UpdateReportStatus(reportCode, ReportStatus.ReadyForProcessing);
-                    if (!flowControl)
-                    {
-                        throw new Exception($"Failed to Update Report Status during Create new Risk Assessment: {DomainErrors.ReportValidationError.CreateFailed.Message}");
-                        
-                    }
-
-                    _logger.LogInformation("Successfully reset ReportValidation {ValidationCode} for ReportCode: {ReportCode}", validation.Code, reportCode);
-                    return true;    
-                }
-                else
-                {
-                    throw new InvalidOperationException($"Failed to reset ReportValidation: {cmdReset.Error?.Message}");
-                    
-                }
-            }
-            else
-            {
-                _logger.LogWarning("No ReportValidation found for ReportCode: {ReportCode}. Creating new validation...", reportCode);
-                // If no existing validation found, create a new one
-                var createresult =await CreateNewReportValidation(reportCode);
-                return createresult;
-            }
-
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error resetting ReportValidation for ReportCode: {ReportCode}", reportCode);
-            throw; // Re-throw to be handled by the calling method
-        }
-
-
-        
-    }
-
-    private async Task <Result<bool>>CreateNewReportValidation(string reportCode)
-    {
-        try
-        {
-            _logger.LogInformation("Creating new ReportValidation for ReportCode: {ReportCode}", reportCode);
-
-            // Get the report details first
-            var reportQuery = new GetReportByCodeQuery(new ReportID(reportCode));
-            var reportResult = await _mediator.SendAsync(reportQuery, CancellationToken.None);
-
-            if (reportResult.IsSuccess && reportResult.Value is not null)
-            {
-                var report = reportResult.Value;
-
-                // Create new ReportValidation using the static factory method
-                var validation = SMS_Domain.Entities.ReportValidation.Create(
-                    reportCode,
-                    string.IsNullOrWhiteSpace(_currentUserService?.UserCode)
-                        ? SystemConstants.FlyPdxApiSource
-                        : _currentUserService.UserCode);
-                validation.ValidationComments = $"Created from Investigation return to validation workflow on {DateTime.Now:yyyy-MM-dd HH:mm}";
-
-                var createCommand = new CreateReportValidationCommand(validation);
-                var createResult = await _mediator.SendAsync(createCommand, CancellationToken.None);
-
-                if (createResult.IsSuccess)
-                {
-
-                    bool flowControl = await UpdateReportStatus(reportCode, ReportStatus.NeedsValidation);
-                    if (!flowControl)
-                    {
-                        throw new Exception($"Failed to Update Report Status during Create new Risk Assessment: {DomainErrors.ReportValidationError.CreateFailed.Message}");
-                    }
-
-
-
-
-                    _logger.LogInformation("Successfully created new ReportValidation {ValidationCode} for ReportCode: {ReportCode}",
-                        createResult.Value.Code, reportCode);
-                }
-                else
-                {
-                    _logger.LogError("Failed to create new ReportValidation for ReportCode: {ReportCode}, Error: {Error}",
-                        reportCode, createResult.Error?.Message);
-                    throw new InvalidOperationException($"Failed to create new ReportValidation: {createResult.Error?.Message}");
-                }
-                return createResult.IsSuccess;
-            }
-            else
-            {
-                throw new InvalidOperationException($"Report {reportCode} not found, cannot create validation");
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error creating new ReportValidation for ReportCode: {ReportCode}", reportCode);
-            throw;
-        }
-    }
-    
-    private async Task<bool> UpdateReportStatus(string reportcode, ReportStatus status)
-    {
-        var updatestatuscmd = new UpdateReportStatusCommand(
-            reportcode,
-            status,
-            string.IsNullOrWhiteSpace(_currentUserService?.UserCode)
-                ? SystemConstants.FlyPdxApiSource
-                : _currentUserService.UserCode);
-        var getupdateResult = await _mediator.SendAsync(updatestatuscmd, CancellationToken.None);
-        if (!getupdateResult.IsSuccess)
-        {
-            await _notificationHelper.ShowErrorAsync( $"Report{reportcode} Status Was not Updated");
-            return false;
-        }
-        return true;
-    }
-
-
 public async Task OnResetReportAsync(Report report)
     {
         if (report is null)
@@ -2614,7 +2458,12 @@ public async Task OnResetReportAsync(Report report)
             _logger.LogInformation("User confirmed reset for report {ReportCode}", _reportToReset.Code);
 
             // Perform the reset operation
-            var result = await ResetReportValidation(_reportToReset.Code);
+            var result = await _reportValidationResetService.ResetAsync(
+                _reportToReset.Code,
+                string.IsNullOrWhiteSpace(_currentUserService?.UserCode)
+                    ? SystemConstants.FlyPdxApiSource
+                    : _currentUserService.UserCode,
+                CancellationToken.None);
 
             if (result.IsSuccess && result.Value)
             {
@@ -2682,8 +2531,6 @@ public async Task OnResetReportAsync(Report report)
                        $"Created: {report.CreatedDate:yyyy-MM-dd}\n" +
                        $"Last Updated: {report.UpdatedDate:yyyy-MM-dd}\n" +
                        $"Name: {report.Name ?? "Unnamed Report"}\n" +
-                       
-                       
                        $"Associated Hazards: {hazardCount}\n\n";
 
         
@@ -2895,6 +2742,3 @@ public async Task OnResetReportAsync(Report report)
 
     #endregion
 }
-
-
-

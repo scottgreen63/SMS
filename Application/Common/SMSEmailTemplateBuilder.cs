@@ -40,6 +40,9 @@ public static class SMSEmailTemplateBuilder
         var resolvedLogoUrl = string.IsNullOrWhiteSpace(logoUrl) ? DefaultLogoUrl : logoUrl;
         var includeLogo = ShouldRenderLogo(resolvedLogoUrl);
         var safeLogoUrl = WebUtility.HtmlEncode(resolvedLogoUrl);
+        var systemName = IsDevelopmentEnvironment()
+            ? "Safety Management System TEST"
+            : "Safety Management System";
 
         var sb = new StringBuilder();
         sb.Append("<html><body style='margin:0;padding:0;background:#f7f7f7;font-family:Arial,sans-serif;color:#111;'>");
@@ -48,12 +51,12 @@ public static class SMSEmailTemplateBuilder
         sb.Append("<tr><td style='background:#111111;padding:16px 24px;text-align:left;'>");
         if (includeLogo)
         {
-            sb.Append($"<img src='{safeLogoUrl}' alt='PDX SMS Safety Management System' style='display:block;max-width:320px;width:100%;height:auto;' />");
+            sb.Append($"<img src='{safeLogoUrl}' alt='PDX SMS {systemName}' style='display:block;max-width:320px;width:100%;height:auto;' />");
         }
         else
         {
             sb.Append("<div style='color:#ffffff;font-size:28px;font-weight:700;line-height:1.1;'>PDX SMS</div>");
-            sb.Append("<div style='color:#ffffff;font-size:14px;font-weight:400;'>Safety Management System</div>");
+            sb.Append($"<div style='color:#ffffff;font-size:14px;font-weight:400;'>{systemName}</div>");
         }
         sb.Append("</td></tr>");
         sb.Append($"<tr><td style='background:#003F40;color:#ffffff;padding:12px 24px;font-size:20px;font-weight:bold;'>{safeTitle}</td></tr>");
@@ -123,5 +126,13 @@ public static class SMSEmailTemplateBuilder
 
         return !uri.IsLoopback &&
                !string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsDevelopmentEnvironment()
+    {
+        var environmentName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
+            ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
+
+        return string.Equals(environmentName, "Development", StringComparison.OrdinalIgnoreCase);
     }
 }

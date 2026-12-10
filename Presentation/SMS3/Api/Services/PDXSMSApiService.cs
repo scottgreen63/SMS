@@ -892,13 +892,13 @@ namespace SMS3.Api.Services
         //    string locationDescription,
         //    List<string> validRecipientGroups)
         //{
-        //    var enabled = _configuration.GetValue<bool?>("NotificationEvents:HazardSubmissionStatusEscalation:Enabled") ?? true;
+        //    var enabled = _configuration.GetValue<bool?>("NotificationEvents:HazardReportInactionNotifications:Enabled") ?? true;
         //    if (!enabled)
         //    {
         //        return;
         //    }
 
-        //    var thresholdHours = _configuration.GetValue<int?>("NotificationEvents:HazardSubmissionStatusEscalation:Schedule:StatusEscalationThresholdHours") ?? 48;
+        //    var thresholdHours = _configuration.GetValue<int?>("NotificationEvents:HazardReportInactionNotifications:Schedule:StatusEscalationThresholdHours") ?? 48;
         //    if (thresholdHours <= 0)
         //    {
         //        thresholdHours = 48;
@@ -906,7 +906,7 @@ namespace SMS3.Api.Services
 
         //    var dueDate = DateTime.Now.AddHours(thresholdHours);
 
-        //    var configuredMode = _configuration.GetValue<string>("NotificationEvents:HazardSubmissionStatusEscalation:Channels:Email:ExecutionMode");
+        //    var configuredMode = _configuration.GetValue<string>("NotificationEvents:HazardReportInactionNotifications:Channels:Email:ExecutionMode");
         //    var executionMode = Enum.TryParse<EventExecutionMode>(configuredMode, ignoreCase: true, out var parsedMode)
         //        ? parsedMode
         //        : EventExecutionMode.Manual;
@@ -927,7 +927,7 @@ namespace SMS3.Api.Services
         //        body: body,
         //        isHtmlContent: true,
         //        reportId: createdHazard.ReportCode,
-        //        workflowType: "HazardSubmissionStatusEscalation",
+        //        workflowType: "HazardReportInactionNotifications",
         //        relatedEntityType: "Report",
         //        relatedEntityId: createdHazard.ReportCode,
         //        scheduledDelivery: dueDate,

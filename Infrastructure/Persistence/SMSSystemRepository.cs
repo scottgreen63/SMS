@@ -36,6 +36,66 @@ public sealed class SMSSystemRepository : BaseRepository<SMSSystemRepository, Au
         _logger.LogInfrastructureInformation(InfrastructureEventIds.InfrastructureEvent, $"{_logheader}");
     }
 
+    public async Task<Result<List<AuditLogEntry>>> GetAllAuditLogEntriesAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            _logger.LogInfrastructureGetItems($"{_logheader} {StoredProcs.pr_AuditLog_GetAll}", null);
+
+            using SqlConnection sql = new(_connectionString);
+            using SqlCommand cmd = new(StoredProcs.pr_AuditLog_GetAll, sql)
+            {
+                CommandType = CommandType.StoredProcedure
+            };
+
+            var entries = new List<AuditLogEntry>();
+            await sql.OpenAsync(ct).ConfigureAwait(false);
+            using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                entries.Add(Mappers.MapToAuditLogEntry(reader));
+            }
+
+            return Result<List<AuditLogEntry>>.Success(entries);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogInfrastructureGetItemsError($"{_logheader} {ex.Message}", null);
+            return Result<List<AuditLogEntry>>.Failure<List<AuditLogEntry>>(DomainErrors.GeneralError.UnProcessableRequest);
+        }
+    }
+
+    public async Task<Result<bool>> PurgeAuditLogEntriesAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            _logger.LogInfrastructureDeleteItem($"{_logheader} {StoredProcs.pr_AuditLog_DeleteAll}", null);
+
+            using SqlConnection sql = new(_connectionString);
+            using SqlCommand cmd = new(StoredProcs.pr_AuditLog_DeleteAll, sql)
+            {
+                CommandType = CommandType.StoredProcedure
+            };
+
+            await sql.OpenAsync(ct).ConfigureAwait(false);
+            var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            return Result<bool>.Success(Convert.ToInt32(result) >= 0);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogInfrastructureDeleteItemError($"{_logheader} {ex.Message}", null);
+            return Result<bool>.Failure<bool>(DomainErrors.GeneralError.UnProcessableRequest);
+        }
+    }
+
     public async Task<Result<bool>> AddAuditLogEntryAsync(AuditLogEntry auditLogEntry, CancellationToken ct = default)
     {
 
@@ -46,7 +106,8 @@ public sealed class SMSSystemRepository : BaseRepository<SMSSystemRepository, Au
             using SqlConnection sql = new(_connectionString);
             using SqlCommand cmd = new(StoredProcs.cn_spAddAuditLogEntry, sql)
             {
-                CommandType = System.Data.CommandType.StoredProcedure
+                CommandType = System.Data.CommandType.StoredProcedure,
+                CommandTimeout = 5
             };
 
 

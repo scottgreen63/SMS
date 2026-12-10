@@ -36,6 +36,16 @@ public class SystemDataService : BaseDataService<SystemDataService>
         return _repo.AddAuditLogEntryAsync(auditlogentry, ct);
     }
 
+    public Task<Result<List<AuditLogEntry>>> GetAllAuditLogEntriesAsync(CancellationToken ct = default)
+    {
+        return _repo.GetAllAuditLogEntriesAsync(ct);
+    }
+
+    public Task<Result<bool>> PurgeAuditLogEntriesAsync(CancellationToken ct = default)
+    {
+        return _repo.PurgeAuditLogEntriesAsync(ct);
+    }
+
     public Task<Result<int>> GetAdminPasscodeAsync()
     {
         return _repo.GetAdminPasscodeAsync();

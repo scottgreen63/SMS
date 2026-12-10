@@ -1,18 +1,13 @@
-
-using SMS_Application.Interfaces;
 using SMS_Application.Common;
-using SMS_Application.Services;
-using SMS_Domain.Enums;
-using SMS_Domain.Errors;
-using SMS_Domain.Events;
-using System.Text.Json;
 
-using SMS_Shared.Configuration;
+using SMS_Domain.Events;
 
 using SMS3.Components.Shared;
 using SMS3.Components.Shared.UIHelpers;
 using SMS3.Configuration.Extensions;
 using SMS3.Hubs.Contracts;
+
+using System.Text.Json;
 
 namespace SMS3.Components.Pages.SMSRiskManagement;
 
@@ -28,12 +23,15 @@ public partial class Investigations : ComponentBase, IDisposable
     [Inject] private NavigationManager _navigation { get; set; } = default!;
     [Inject] private IBaseEventBus _eventBus { get; set; } = default!;
     [Inject] private INotificationHelper _notificationHelper { get; set; } = default!;
+    [Inject] private INotificationExecutionConfirmationService _notificationExecutionConfirmation { get; set; } = default!;
+    [Inject] private IEmailNotificationExecutionModeResolver _emailNotificationExecutionModeResolver { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
     [Inject] private IConfiguration _configuration { get; set; } = default!;
 
     [Inject] private ILogger<Investigations> _logger { get; set; } = default!;
     [Inject] private DialogService _dialogService { get; set; } = default!;
+    [Inject] private IReportValidationResetService _reportValidationResetService { get; set; } = default!;
     #endregion
 
     #region Parameters
@@ -421,6 +419,15 @@ public partial class Investigations : ComponentBase, IDisposable
             var previousAssignedInvestigatorId = _originalInvestigationState?.AssignedInvestigatorId;
             var assignedInvestigatorChanged = HasAssignedInvestigatorChanged(previousAssignedInvestigatorId, InvestigationEntity.AssignedInvestigatorId);
 
+            if (assignedInvestigatorChanged
+                && !string.IsNullOrWhiteSpace(InvestigationEntity.AssignedInvestigatorId)
+                && !await ConfirmInvestigatorAssignmentNotificationAsync())
+            {
+                IsSaving = false;
+                StateHasChanged();
+                return false;
+            }
+
             InvestigationEntity.UpdatedBy = _currentUserService?.UserCode;
             InvestigationEntity.UpdatedDate = DateTime.Now;
 
@@ -734,139 +741,18 @@ public partial class Investigations : ComponentBase, IDisposable
     }
     private async Task ResetReportValidation(string reportCode)
     {
-        try
+        var result = await _reportValidationResetService.ResetAsync(
+            reportCode,
+            _currentUserService?.UserCode ?? string.Empty,
+            CancellationToken.None);
+
+        if (result.IsFailure)
         {
-            _logger.LogInformation("Resetting ReportValidation for ReportCode: {ReportCode}", reportCode);
-            var reportId = new ReportID(reportCode);
-
-            
-            var queryHazard = new GetHazardsByReportCodeQuery(new ReportID(reportCode));
-            var hazardResult = await _mediator.SendAsync(queryHazard, CancellationToken.None);
-
-            if (hazardResult.IsSuccess && hazardResult.Value is not null) 
-            {
-                var hazards = hazardResult.Value;
-                foreach (Hazard hazard in hazards) 
-                {
-                    hazard.HazardRiskLevel = RiskLevel.Unkonwn;
-                    hazard.InitialAverageScore = 0; 
-                    hazard.ResidualAverageScore = 0;
-                    hazard.ResidualRiskMatrixCode = "TBD";
-                    hazard.InitialRiskMatrixCode = "TBD";
-                    var cmdHazardReset = new ResetHazardScoresCommand(hazard);
-                    var hazardResetResult = await _mediator.SendAsync(cmdHazardReset, CancellationToken.None);
-
-                    if (!hazardResetResult.IsSuccess)
-                    {
-                        throw new InvalidOperationException($"Failed to reset hazard scores for {hazard.Code}: {hazardResetResult.Error?.Message}");
-                    }
-
-                   
-                }
-            }
-
-            var validationQuery = new GetReportValidationByReportIdQuery(reportId);
-            var validationResult = await _mediator.SendAsync(validationQuery, CancellationToken.None);
-            if (validationResult.IsSuccess && validationResult.Value is not null)
-            {
-                var validation = validationResult.Value;
-                var cmd = new ResetReportValidationCommand(new ReportValidationID(validation.Code));
-                var cmdResult = await _mediator.SendAsync(cmd, CancellationToken.None);
-
-                if (cmdResult.IsSuccess)
-                {
-                    bool flowControl = await UpdateReportStatus(reportCode, ReportStatus.ReadyForProcessing);
-                    if (!flowControl)
-                    {
-                        throw new Exception($"Failed to Update Report Status during Create new Risk Assessment: {DomainErrors.ReportValidationError.CreateFailed.Message}");
-                    }
-
-                    _logger.LogInformation("Successfully reset ReportValidation {ValidationCode} for ReportCode: {ReportCode}", validation.Code, reportCode);
-                }
-                else
-                {
-                    throw new InvalidOperationException($"Failed to reset ReportValidation: {cmdResult.Error?.Message}");
-                }
-            }
-            else
-            {
-                _logger.LogWarning("No ReportValidation found for ReportCode: {ReportCode}. Creating new validation...", reportCode);
-                // If no existing validation found, create a new one
-                await CreateNewReportValidation(reportCode);
-            }
-
-        }
-        catch (Exception ex) 
-        {
-            _logger.LogError(ex, "Error resetting ReportValidation for ReportCode: {ReportCode}", reportCode);
-            throw; // Re-throw to be handled by the calling method
-        }
-    }
-
-    private async Task CreateNewReportValidation(string reportCode)
-    {
-        try
-        {
-            _logger.LogInformation("Creating new ReportValidation for ReportCode: {ReportCode}", reportCode);
-
-            // Get the report details first
-            var reportQuery = new GetReportByCodeQuery(new ReportID(reportCode));
-            var reportResult = await _mediator.SendAsync(reportQuery, CancellationToken.None);
-
-            if (reportResult.IsSuccess && reportResult.Value is not null)
-            {
-                var report = reportResult.Value;
-
-                // Create new ReportValidation using the static factory method
-                var validation = SMS_Domain.Entities.ReportValidation.Create(reportCode, _currentUserService.UserCode);
-                validation.ValidationComments = $"Created from Investigation return to validation workflow on {DateTime.Now:yyyy-MM-dd HH:mm}";
-
-                var createCommand = new CreateReportValidationCommand(validation);
-                var createResult = await _mediator.SendAsync(createCommand, CancellationToken.None);
-
-                if (createResult.IsSuccess)
-                {
-
-                    bool flowControl = await UpdateReportStatus(reportCode, ReportStatus.NeedsValidation);
-                    if (!flowControl)
-                    {
-                        throw new Exception($"Failed to Update Report Status during Create new Risk Assessment: {DomainErrors.ReportValidationError.CreateFailed.Message}");
-                    }
-
-                    _logger.LogInformation("Successfully created new ReportValidation {ValidationCode} for ReportCode: {ReportCode}",
-                        createResult.Value.Code, reportCode);
-                }
-                else
-                {
-                    _logger.LogError("Failed to create new ReportValidation for ReportCode: {ReportCode}, Error: {Error}",
-                        reportCode, createResult.Error?.Message);
-                    throw new InvalidOperationException($"Failed to create new ReportValidation: {createResult.Error?.Message}");
-                }
-            }
-            else
-            {
-                throw new InvalidOperationException($"Report {reportCode} not found, cannot create validation");
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error creating new ReportValidation for ReportCode: {ReportCode}", reportCode);
-            throw;
+            throw new InvalidOperationException(
+                $"Failed to reset report validation for {reportCode}: {result.Error?.Message ?? "Unknown reset error"}");
         }
     }
     #endregion
-
-    private async Task<bool> UpdateReportStatus(string reportcode, ReportStatus status)
-    {
-        var updatestatuscmd = new UpdateReportStatusCommand(reportcode, status, _currentUserService.UserCode);
-        var getupdateResult = await _mediator.SendAsync(updatestatuscmd, CancellationToken.None);
-        if (!getupdateResult.IsSuccess)
-        {
-            await _notificationHelper.ShowErrorAsync($"Report{reportcode} Status Was not Updated");
-            return false;
-        }
-        return true;
-    }
 
     private static bool HasAssignedInvestigatorChanged(string? previousAssignedInvestigatorId, string? currentAssignedInvestigatorId)
     {
@@ -925,7 +811,7 @@ public partial class Investigations : ComponentBase, IDisposable
                 body: body,
                 isHtmlContent: true,
                 reportId: investigation.ReportCode ?? string.Empty,
-                workflowType: "InvestigationCreatedFromValidation",
+                workflowType: "InvestigatorAssignmentNotification",
                 relatedEntityType: "Investigation",
                 relatedEntityId: investigation.Code,
                 ccRecipients: ccRecipients,
@@ -1044,7 +930,7 @@ public partial class Investigations : ComponentBase, IDisposable
             var root = doc.RootElement;
 
             var workflowType = TryGetStringProperty(root, "WorkflowType", "workflowType");
-            if (!string.Equals(workflowType?.Trim(), "InvestigationCreatedFromValidation", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(workflowType?.Trim(), "InvestigatorAssignmentNotification", StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -1086,18 +972,19 @@ public partial class Investigations : ComponentBase, IDisposable
 
     private EventExecutionMode ResolveInvestigationNotificationExecutionMode()
     {
-        var configuredMode = _configuration.GetValue<string>("NotificationEvents:InvestigationCreatedFromValidation:Channels:Email:ExecutionMode");
+        return _emailNotificationExecutionModeResolver.ResolveExecutionMode(
+                   "InvestigatorAssignmentNotification",
+                   NotificationExecutionMode.Manual)
+               == NotificationExecutionMode.Immediate
+            ? EventExecutionMode.Immediate
+            : EventExecutionMode.Manual;
+    }
 
-        if (Enum.TryParse<EventExecutionMode>(configuredMode, ignoreCase: true, out var executionMode))
-        {
-            return executionMode;
-        }
-
-        _logger.LogWarning(
-            "Invalid or missing execution mode for InvestigationCreatedFromValidation email notification: {ConfiguredMode}. Defaulting to Manual.",
-            configuredMode ?? "(null)");
-
-        return EventExecutionMode.Manual;
+    private Task<bool> ConfirmInvestigatorAssignmentNotificationAsync()
+    {
+        return _notificationExecutionConfirmation.ConfirmEmailExecutionAsync(
+            "InvestigatorAssignmentNotification",
+            "Investigator Assignment Notification");
     }
 
     private async Task<(List<string> ToRecipients, List<string> CcRecipients)> BuildInvestigationNotificationRecipientsAsync(string assignedInvestigatorCode)

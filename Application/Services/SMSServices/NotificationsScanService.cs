@@ -380,7 +380,7 @@ public sealed class NotificationsScanService : INotificationsScanService
 
     public async Task<Result<int>> ScanReportsNeedingStatusEscalationAsync(string triggeredBy, CancellationToken cancellationToken = default)
     {
-        var enabled = _configuration.GetValue<bool?>("NotificationEvents:HazardSubmissionStatusEscalation:Enabled") ?? true;
+        var enabled = _configuration.GetValue<bool?>("NotificationEvents:HazardReportInactionNotifications:Enabled") ?? true;
         if (!enabled)
         {
             _logger.LogApplicationInformation("Report status escalation scan skipped because feature is disabled.");
@@ -564,7 +564,7 @@ public sealed class NotificationsScanService : INotificationsScanService
     private List<string> GetReportRecipientGroups()
     {
         return _configuration
-            .GetSection("NotificationEvents:HazardSubmissionStatusEscalation:Recipients:Groups")
+            .GetSection("NotificationEvents:HazardReportInactionNotifications:Recipients:Groups")
             .Get<string[]>()?
             .Where(x => !string.IsNullOrWhiteSpace(x))
             .Select(x => x.Trim())
@@ -575,7 +575,7 @@ public sealed class NotificationsScanService : INotificationsScanService
 
     private EventExecutionMode ResolveReportExecutionMode()
     {
-        var configured = _configuration.GetValue<string>("NotificationEvents:HazardSubmissionStatusEscalation:Channels:Email:ExecutionMode");
+        var configured = _configuration.GetValue<string>("NotificationEvents:HazardReportInactionNotifications:Channels:Email:ExecutionMode");
         if (Enum.TryParse<EventExecutionMode>(configured, true, out var parsed))
         {
             return parsed;
@@ -660,18 +660,18 @@ public sealed class NotificationsScanService : INotificationsScanService
 
     private int ResolveReportStatusEscalationThresholdHours()
     {
-        var configuredThreshold = _configuration.GetValue<int?>("NotificationEvents:HazardSubmissionStatusEscalation:Schedule:StatusEscalationThresholdHours");
+        var configuredThreshold = _configuration.GetValue<int?>("NotificationEvents:HazardReportInactionNotifications:Schedule:StatusEscalationThresholdHours");
         if (!configuredThreshold.HasValue)
         {
             _logger.LogApplicationWarning(
-                "HazardSubmissionStatusEscalation threshold is missing. Defaulting to 48 hours.");
+                "HazardReportInactionNotifications threshold is missing. Defaulting to 48 hours.");
             return 48;
         }
 
         if (configuredThreshold.Value < 0)
         {
             _logger.LogApplicationWarning(
-                "HazardSubmissionStatusEscalation threshold {ThresholdHours} is invalid. Defaulting to 48 hours.",
+                "HazardReportInactionNotifications threshold {ThresholdHours} is invalid. Defaulting to 48 hours.",
                 configuredThreshold.Value);
             return 48;
         }
@@ -681,18 +681,18 @@ public sealed class NotificationsScanService : INotificationsScanService
 
     private int ResolveReportStatusEscalationThrottleHours()
     {
-        var configuredThrottle = _configuration.GetValue<int?>("NotificationEvents:HazardSubmissionStatusEscalation:Schedule:MinimumHoursBetweenNotifications");
+        var configuredThrottle = _configuration.GetValue<int?>("NotificationEvents:HazardReportInactionNotifications:Schedule:MinimumHoursBetweenNotifications");
         if (!configuredThrottle.HasValue)
         {
             _logger.LogApplicationWarning(
-                "HazardSubmissionStatusEscalation minimum-hours-between-notifications is missing. Defaulting to 24 hours.");
+                "HazardReportInactionNotifications minimum-hours-between-notifications is missing. Defaulting to 24 hours.");
             return 24;
         }
 
         if (configuredThrottle.Value <= 0)
         {
             _logger.LogApplicationWarning(
-                "HazardSubmissionStatusEscalation minimum-hours-between-notifications {ThrottleHours} is invalid. Defaulting to 24 hours.",
+                "HazardReportInactionNotifications minimum-hours-between-notifications {ThrottleHours} is invalid. Defaulting to 24 hours.",
                 configuredThrottle.Value);
             return 24;
         }
@@ -760,7 +760,7 @@ public sealed class NotificationsScanService : INotificationsScanService
     private static bool IsPendingReportStatusEscalation(string? eventData, string reportCode)
         => !string.IsNullOrWhiteSpace(eventData)
            && eventData.Contains(reportCode, StringComparison.OrdinalIgnoreCase)
-           && (eventData.Contains("HazardSubmissionStatusEscalation", StringComparison.OrdinalIgnoreCase)
+            && (eventData.Contains("HazardReportInactionNotifications", StringComparison.OrdinalIgnoreCase)
                || eventData.Contains("SMS Hazard Report Inaction", StringComparison.OrdinalIgnoreCase));
 
     private static bool HasRecentReportStatusEscalationWithinThrottleWindow(
@@ -955,7 +955,7 @@ public sealed class NotificationsScanService : INotificationsScanService
             body: body,
             isHtmlContent: true,
             reportId: reportCode,
-            workflowType: "HazardSubmissionStatusEscalation",
+            workflowType: "HazardReportInactionNotifications",
             relatedEntityType: "Report",
             relatedEntityId: reportCode,
             emailMetadata: new Dictionary<string, object>

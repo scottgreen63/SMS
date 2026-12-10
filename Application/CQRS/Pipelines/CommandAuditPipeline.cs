@@ -50,7 +50,7 @@ public class CommandAuditPipeline<TRequest, TResult> : IBasePipeline<TRequest, T
         cancellationToken.ThrowIfCancellationRequested();
 
         var commandType = request.GetType().Name;
-        var currentUserId = _currentUserService.UserDisplayName;
+        var currentUserId = _currentUserService.UserCode;
 
         // Check if command auditing is enabled via feature flag
         var isCommandAuditEnabled = await _featureManager.IsEnabledAsync("EnableCommandAudit");

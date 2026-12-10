@@ -220,7 +220,7 @@ public class EventQueueService : IEventQueueService
 
             if (status is not null)
             {
-                events = events.Where(e => e.Status == status);
+                events = events.Where(e => IsStatus(e.Status, status));
             }
 
             var filtered = events.ToList();
@@ -268,7 +268,7 @@ public class EventQueueService : IEventQueueService
 
             var queuedEvent = queuedEventResult.Value;
 
-            if (queuedEvent.Status != QueuedEventStatus.Pending)
+            if (!IsStatus(queuedEvent.Status, QueuedEventStatus.Pending))
             {
                 return Result.Failure(new Error("QUEUE_EVENT_NOT_PENDING", $"Event {queueCode} is not in pending status (Current: {queuedEvent.Status})"));
             }
@@ -354,7 +354,7 @@ public class EventQueueService : IEventQueueService
             }
 
             var pendingEvents = pendingResult.Value
-                .Where(e => e.Status == QueuedEventStatus.Pending)
+                .Where(e => IsStatus(e.Status, QueuedEventStatus.Pending))
                 .OrderByDescending(e => e.Priority.Id)
                 .ThenBy(e => e.QueuedAt)
                 .ToList();
@@ -410,7 +410,7 @@ public class EventQueueService : IEventQueueService
 
             var queuedEvent = queuedEventResult.Value;
 
-            if (queuedEvent.Status != QueuedEventStatus.Pending)
+            if (!IsStatus(queuedEvent.Status, QueuedEventStatus.Pending))
             {
                 return Result.Failure(new Error("QUEUE_EVENT_NOT_PENDING", $"Event {queueCode} cannot be cancelled (Current status: {queuedEvent.Status})"));
             }
@@ -452,7 +452,8 @@ public class EventQueueService : IEventQueueService
                 return Result.Failure<string>(new Error("QUEUE_REBUILD_UNSUPPORTED", "Only EmailNotification integration events can be rebuilt."));
             }
 
-            if (queuedEvent.Status != QueuedEventStatus.Pending && queuedEvent.Status != QueuedEventStatus.Failed)
+            if (!IsStatus(queuedEvent.Status, QueuedEventStatus.Pending)
+                && !IsStatus(queuedEvent.Status, QueuedEventStatus.Failed))
             {
                 return Result.Failure<string>(new Error("QUEUE_REBUILD_INVALID_STATUS", $"Event {queueCode} cannot be rebuilt from status {queuedEvent.Status}."));
             }
@@ -672,6 +673,10 @@ public class EventQueueService : IEventQueueService
         var converted = value.ToString();
         return string.IsNullOrWhiteSpace(converted) ? null : converted.Trim();
     }
+
+    private static bool IsStatus(QueuedEventStatus? actual, QueuedEventStatus expected)
+        => actual is not null
+            && string.Equals(actual.Value, expected.Value, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Clears all processed and failed events
@@ -1205,6 +1210,7 @@ public class EventQueueService : IEventQueueService
             }
 
             var publishMethod = publishMethodDef.MakeGenericMethod(eventType);
+            using var replayScope = EventDispatchService.BeginQueueReplayScope();
             var task = (Task<Result>)publishMethod.Invoke(_eventBus, new object[] { integrationEvent, EventExecutionMode.Immediate, CancellationToken.None });
             var executionResult = await task.ConfigureAwait(false);
 

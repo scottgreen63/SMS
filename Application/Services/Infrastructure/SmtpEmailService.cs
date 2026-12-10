@@ -11,7 +11,9 @@
 using System.Net;
 using System.Net.Mail;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using SMS_Application.Common;
 using SMS_Application.Interfaces;
 using SMS_Domain.Events;
 using SMS_Domain.Common;
@@ -26,15 +28,18 @@ public class SmtpEmailService : IEmailService
 {
     private readonly SmtpEmailConfiguration _config;
     private readonly ILogger<SmtpEmailService> _logger;
+    private readonly IHostEnvironment _environment;
     private readonly string _smtpUsername;
     private readonly string _smtpPassword;
 
     public SmtpEmailService(
         IOptions<SmtpEmailConfiguration> config,
-        ILogger<SmtpEmailService> logger)
+        ILogger<SmtpEmailService> logger,
+        IHostEnvironment environment)
     {
         _config = config?.Value ?? throw new ArgumentNullException(nameof(config));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _environment = environment ?? throw new ArgumentNullException(nameof(environment));
         _smtpUsername = ResolveSecretValue(
             _config.Username,
             "SmtpEmailConfiguration__Username",
@@ -216,9 +221,9 @@ public class SmtpEmailService : IEmailService
     {
         var mailMessage = new MailMessage
         {
-            From = new MailAddress(_config.FromEmail, _config.FromName ?? "SMS Safety Management"),
+            From = new MailAddress(_config.FromEmail, EmailSenderDisplayName.Resolve(_config.FromName, _environment)),
             Subject = emailEvent.Subject,
-            Body = emailEvent.Body,
+            Body = EmailSenderDisplayName.ApplyToHtml(emailEvent.Body, _environment),
             IsBodyHtml = emailEvent.IsHtmlContent
         };
 

@@ -218,7 +218,7 @@
                                           Click="@(() => ShowQueueEventDetails(queuedEvent))"
                                           Title="View Details" />
 
-                            @if (queuedEvent.Status == QueuedEventStatus.Pending)
+                            @if (IsStatus(queuedEvent.Status, QueuedEventStatus.Pending))
                             {
                                 <RadzenButton Icon="arrow_forward"
                                              Size="ButtonSize.Small" 
@@ -236,7 +236,7 @@
                                              Title="Cancel Event"
                                              class="me-1" />
 
-                            @if (queuedEvent.EventCategory == EventCategory.IntegrationEvent && queuedEvent.EventType == SMS_Domain.Enums.EventType.EmailNotification.Value)
+                             @if (IsEventCategory(queuedEvent.EventCategory, EventCategory.IntegrationEvent) && string.Equals(queuedEvent.EventType, SMS_Domain.Enums.EventType.EmailNotification.Value, StringComparison.OrdinalIgnoreCase))
                                 {
                                     <RadzenButton Icon="autorenew"
                                                  Size="ButtonSize.Small"
@@ -248,9 +248,9 @@
                                 }
 
                             }
-                            else if (queuedEvent.Status == QueuedEventStatus.Failed 
-                                && queuedEvent.EventCategory == EventCategory.IntegrationEvent
-                                && queuedEvent.EventType == SMS_Domain.Enums.EventType.EmailNotification.Value)
+                             else if (IsStatus(queuedEvent.Status, QueuedEventStatus.Failed)
+                                 && IsEventCategory(queuedEvent.EventCategory, EventCategory.IntegrationEvent)
+                                 && string.Equals(queuedEvent.EventType, SMS_Domain.Enums.EventType.EmailNotification.Value, StringComparison.OrdinalIgnoreCase))
                             {
                                 <RadzenButton Icon="autorenew"
                                              Size="ButtonSize.Small"
@@ -260,9 +260,9 @@
                                              Title="Rebuild Email Event"
                                              class="me-1" />
                             }
-                            else if (queuedEvent.Status == QueuedEventStatus.Processed
-                                && queuedEvent.EventCategory == EventCategory.IntegrationEvent
-                                && queuedEvent.EventType == SMS_Domain.Enums.EventType.EmailNotification.Value)
+                             else if (IsStatus(queuedEvent.Status, QueuedEventStatus.Processed)
+                                 && IsEventCategory(queuedEvent.EventCategory, EventCategory.IntegrationEvent)
+                                 && string.Equals(queuedEvent.EventType, SMS_Domain.Enums.EventType.EmailNotification.Value, StringComparison.OrdinalIgnoreCase))
                             {
                                 <RadzenButton Icon="replay" 
                                              Size="ButtonSize.Small" 

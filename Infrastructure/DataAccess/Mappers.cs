@@ -23,6 +23,28 @@ public static partial class Mappers
     #endregion
 
     #region SMS Entity Mappers
+
+    public static AuditLogEntry MapToAuditLogEntry(SqlDataReader reader)
+    {
+        var eventDateTime = reader.IsDBNull(FieldNames.fAuditLogEventDateTime)
+            ? string.Empty
+            : reader.GetValue<DateTime>(FieldNames.fAuditLogEventDateTime).ToString("yyyy-MM-dd HH:mm:ss.fff");
+
+        var entry = new AuditLogEntry(new AuditLogEntryID(Guid.NewGuid().ToString("N")))
+        {
+            UserID = reader.GetValue<string>(FieldNames.fAuditLogUserID) ?? string.Empty,
+            Workstation = reader.GetValue<string>(FieldNames.fAuditLogWorkstation) ?? string.Empty,
+            EventDateTime = eventDateTime,
+            MessageType = reader.GetValue<string>(FieldNames.fAuditLogMessageType) ?? string.Empty,
+            Severity = reader.GetValue<string>(FieldNames.fAuditLogSeverity) ?? string.Empty,
+            Module = reader.GetValue<string>(FieldNames.fAuditLogModule) ?? string.Empty,
+            Function = reader.GetValue<string>(FieldNames.fAuditLogFunction) ?? string.Empty,
+            Description = reader.GetValue<string>(FieldNames.fAuditLogDescription) ?? string.Empty
+        };
+
+        return entry;
+    }
+
     /// <summary>
     /// Maps SqlDataReader to SMSApplicationUser entity
     /// </summary>

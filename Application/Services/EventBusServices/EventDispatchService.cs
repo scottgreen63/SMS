@@ -24,6 +24,7 @@ namespace SMS_Application.Services;
 public sealed class EventDispatchService : IBaseEventBus
 {
     private static readonly AsyncLocal<bool> _suppressDomainAuditPersistence = new();
+    private static readonly AsyncLocal<bool> _forceImmediateQueueReplay = new();
 
     private readonly ILogger<EventDispatchService> _logger;
     private readonly IServiceProvider _serviceProvider;
@@ -32,9 +33,15 @@ public sealed class EventDispatchService : IBaseEventBus
 
     public static IDisposable BeginQueueReplayScope()
     {
-        var previous = _suppressDomainAuditPersistence.Value;
+        var previousSuppressDomainAudit = _suppressDomainAuditPersistence.Value;
+        var previousForceImmediate = _forceImmediateQueueReplay.Value;
         _suppressDomainAuditPersistence.Value = true;
-        return new ReplayScope(() => _suppressDomainAuditPersistence.Value = previous);
+        _forceImmediateQueueReplay.Value = true;
+        return new ReplayScope(() =>
+        {
+            _suppressDomainAuditPersistence.Value = previousSuppressDomainAudit;
+            _forceImmediateQueueReplay.Value = previousForceImmediate;
+        });
     }
 
     private sealed class ReplayScope : IDisposable
@@ -513,7 +520,8 @@ public sealed class EventDispatchService : IBaseEventBus
             };
 
             string? auditQueueCode = null;
-            if (mode == EventExecutionMode.Immediate)
+            if (mode == EventExecutionMode.Immediate
+                && integrationEvent is not EmailNotificationEvent)
             {
                 auditQueueCode = await PersistIntegrationAuditEventAsync(integrationEvent, queuedBy).ConfigureAwait(false);
             }
@@ -582,6 +590,11 @@ public sealed class EventDispatchService : IBaseEventBus
         if (integrationEvent is not EmailNotificationEvent emailEvent)
         {
             return fallbackMode;
+        }
+
+        if (_forceImmediateQueueReplay.Value)
+        {
+            return EventExecutionMode.Immediate;
         }
 
         try

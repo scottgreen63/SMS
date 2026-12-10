@@ -50,7 +50,7 @@ public class QueryAuditPipeline<TRequest, TResult> : IBasePipeline<TRequest, TRe
         cancellationToken.ThrowIfCancellationRequested();
 
         var queryType = request.GetType().Name;
-        var currentUserId = _currentUserService.UserDisplayName;
+        var currentUserId = _currentUserService.UserCode;
 
         // Check if query auditing is enabled via feature flag
         var isQueryAuditEnabled = await _featureManager.IsEnabledAsync("EnableQueryAudit");

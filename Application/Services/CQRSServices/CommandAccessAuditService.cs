@@ -11,6 +11,7 @@
 
 
 using Microsoft.Extensions.Logging;
+using SMS_Application.Common;
 using SMS_Application.Interfaces;
 using SMS_Domain.Enums;
 
@@ -48,17 +49,17 @@ public class CommandAccessAuditService : ICommandAccessAuditService
 
             // Extract entity name from command type for better module organization (SAME PATTERN as QueryAccessAuditService)
             // Example: "CreateHazardLocationCommand" -> "HazardLocation"
-            var moduleName = ExtractModuleNameFromCommandType(commandType);
+            var moduleName = AuditLogNaming.ResolveModuleName(commandType, resourceIdentifier);
             
             // Use the shortened command name (without "Command" suffix) as the function name for better specificity
-            var functionName = commandType.Replace("Command", "");
+            var functionName = AuditLogNaming.ResolveFunctionName(commandType);
 
             // Create audit log entry for command execution
             var auditEntry = new AuditLogEntry(new AuditLogEntryID(Guid.NewGuid().ToString()))
             {
                 UserID = userId,
                 EventDateTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                MessageType = AuditMessageType.DetermineFromCommandType(commandType), // ?? SMART ENUM: Type-safe, intelligent categorization
+                MessageType = AuditMessageType.Command,
                 Severity = "INFORMATION",
                 Module = moduleName, // Shows entity name like "HazardLocation" instead of generic "SMS_CommandAudit"
                 Function = functionName, // Shows "CreateHazardLocation" instead of generic "Create"
@@ -85,72 +86,5 @@ public class CommandAccessAuditService : ICommandAccessAuditService
         }
     }
 
-    /// <summary>
-    /// Extracts a meaningful module name from the command type for better audit organization
-    /// IDENTICAL PATTERN to QueryAccessAuditService.ExtractModuleNameFromQueryType()
-    /// Examples:
-    /// - "CreateHazardLocationCommand" -> "HazardLocation"
-    /// - "UpdateSMSApplicationUserCommand" -> "SMSApplicationUser"  
-    /// - "DeleteReportCommand" -> "Report"
-    /// </summary>
-    private string ExtractModuleNameFromCommandType(string commandType)
-    {
-        try
-        {
-            // Remove "Command" suffix first
-            var withoutCommand = commandType.Replace("Command", "");
-            
-            // Handle different command patterns
-            if (withoutCommand.StartsWith("Create"))
-            {
-                // "CreateHazardLocation" -> "HazardLocation"
-                return withoutCommand.Substring(6); // Remove "Create"
-            }
-            else if (withoutCommand.StartsWith("Update"))
-            {
-                // "UpdateSMSApplicationUser" -> "SMSApplicationUser"
-                return withoutCommand.Substring(6); // Remove "Update"
-            }
-            else if (withoutCommand.StartsWith("Delete"))
-            {
-                // "DeleteReport" -> "Report"
-                return withoutCommand.Substring(6); // Remove "Delete"
-            }
-            else if (withoutCommand.StartsWith("Record"))
-            {
-                // "RecordAuthenticationSuccess" -> "Authentication"
-                var afterRecord = withoutCommand.Substring(6);
-                // Extract the main entity (first meaningful word)
-                if (afterRecord.Contains("Authentication"))
-                    return "SMSAuthentication";
-                if (afterRecord.Contains("Logout"))
-                    return "SMSAuthentication";
-                return afterRecord;
-            }
-            else if (withoutCommand.StartsWith("Reset"))
-            {
-                // "ResetHazardScores" -> "Hazard"
-                return withoutCommand.Substring(5).Split(new[] { "Scores", "Password", "Status" }, StringSplitOptions.None)[0];
-            }
-            else if (withoutCommand.StartsWith("Assign"))
-            {
-                // "AssignMitigation" -> "Mitigation"
-                return withoutCommand.Substring(6); // Remove "Assign"
-            }
-            else if (withoutCommand.StartsWith("Validate"))
-            {
-                // "ValidateReport" -> "Report" 
-                return withoutCommand.Substring(8); // Remove "Validate"
-            }
-            
-            // Fallback: return the command type without "Command"
-            return withoutCommand;
-        }
-        catch
-        {
-            // Fallback to original behavior if extraction fails
-            return "SMS_CommandAudit";
-        }
-    }
 }
 

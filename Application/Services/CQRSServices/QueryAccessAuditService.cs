@@ -10,6 +10,7 @@
 
 
 using Microsoft.Extensions.Logging;
+using SMS_Application.Common;
 using SMS_Application.Interfaces;
 using SMS_Domain.Enums;
 
@@ -46,17 +47,17 @@ public class QueryAccessAuditService : IQueryAccessAuditService
 
             // Extract entity name from query type for better module organization
             // Example: "GetHazardLocationsByHazardCodeQuery" -> "HazardLocation"
-            var moduleName = ExtractModuleNameFromQueryType(queryType);
+            var moduleName = AuditLogNaming.ResolveModuleName(queryType, resourceIdentifier);
             
             // Use the shortened query name (without "Query" suffix) as the function name for better specificity
-            var functionName = queryType.Replace("Query", "");
+            var functionName = AuditLogNaming.ResolveFunctionName(queryType);
 
             // Create audit log entry for data access
             var auditEntry = new AuditLogEntry(new AuditLogEntryID(Guid.NewGuid().ToString()))
             {
                 UserID = userId,
                 EventDateTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                MessageType = AuditMessageType.CrudRead, // ?? SMART ENUM: Type-safe, all queries are read operations
+                MessageType = AuditMessageType.Query,
                 Severity = "INFORMATION",
                 Module = moduleName, // Now shows entity name like "HazardLocation" instead of generic "SMS_QueryAudit"
                 Function = functionName, // Now shows "GetHazardLocationsByHazardCode" instead of generic "GetByHazard"
@@ -83,57 +84,5 @@ public class QueryAccessAuditService : IQueryAccessAuditService
         }
     }
 
-    /// <summary>
-    /// Extracts a meaningful module name from the query type for better audit organization
-    /// Examples:
-    /// - "GetHazardLocationsByHazardCodeQuery" -> "HazardLocation"
-    /// - "GetAllSMSApplicationUsersQuery" -> "SMSApplicationUser"
-    /// - "GetReportByCodeQuery" -> "Report"
-    /// </summary>
-    private string ExtractModuleNameFromQueryType(string queryType)
-    {
-        try
-        {
-            // Remove "Query" suffix first
-            var withoutQuery = queryType.Replace("Query", "");
-            
-            // Handle different query patterns
-            if (withoutQuery.StartsWith("GetAll"))
-            {
-                // "GetAllHazardLocations" -> "HazardLocation"
-                return withoutQuery.Substring(6).TrimEnd('s'); // Remove "GetAll" and trailing 's'
-            }
-            else if (withoutQuery.Contains("By"))
-            {
-                // "GetHazardLocationsByHazardCode" -> "HazardLocation"
-                var beforeBy = withoutQuery.Substring(3); // Remove "Get"
-                var byIndex = beforeBy.IndexOf("By");
-                if (byIndex > 0)
-                {
-                    var entityPart = beforeBy.Substring(0, byIndex);
-                    return entityPart.TrimEnd('s'); // Remove trailing 's' if present
-                }
-            }
-            else if (withoutQuery.StartsWith("Get"))
-            {
-                // "GetHazardByCode" -> "Hazard" 
-                var afterGet = withoutQuery.Substring(3);
-                var byIndex = afterGet.IndexOf("By");
-                if (byIndex > 0)
-                {
-                    return afterGet.Substring(0, byIndex);
-                }
-                return afterGet;
-            }
-            
-            // Fallback: return the query type without "Query"
-            return withoutQuery;
-        }
-        catch
-        {
-            // Fallback to original behavior if extraction fails
-            return "SMS_QueryAudit";
-        }
-    }
 }
 

@@ -44,6 +44,10 @@ public partial class ReportProcessing : ComponentBase, IEventReceiver, IDisposab
     [SupplyParameterFromQuery(Name = "tab")]
     public string? Tab { get; set; }
 
+    [Parameter]
+    [SupplyParameterFromQuery(Name = "releaseReportLock")]
+    public bool ReleaseReportLock { get; set; }
+
     [Inject] private IBaseMediator _mediator { get; set; } = default!;
     [Inject] private ILogger<ReportProcessing> _logger { get; set; } = default!;
     [Inject] private IBaseEventBus _eventBus { get; set; } = default!;
@@ -85,9 +89,15 @@ public partial class ReportProcessing : ComponentBase, IEventReceiver, IDisposab
 
     private string _basicTextStyle = "font-size:smaller;font-weight: 600";
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         _selectedTabIndex = ResolveTabIndex(Tab);
+
+        if (ReleaseReportLock)
+        {
+            ReleaseReportLock = false;
+            await ReleaseActiveRecordLockAsync("ReturnedFromReportValidation");
+        }
     }
 
     protected override async Task OnInitializedAsync()

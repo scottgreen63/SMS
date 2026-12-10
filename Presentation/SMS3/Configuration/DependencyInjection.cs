@@ -119,6 +119,8 @@ public static class DependencyInjection
         services.AddScoped<SPIDashboardRefreshEventHandler>();
         services.AddScoped<IEmailNotificationSettingsService, EmailNotificationSettingsService>();
         services.AddScoped<IEmailNotificationExecutionModeResolver, EmailNotificationSettingsService>();
+        services.AddScoped<INotificationExecutionConfirmationService, NotificationExecutionConfirmationService>();
+        services.AddScoped<IReportValidationResetService, ReportValidationResetService>();
         services.AddScoped<IEventBusDesignMapService, EventBusDesignMapService>();
 
         // Add any additional UI helper services here

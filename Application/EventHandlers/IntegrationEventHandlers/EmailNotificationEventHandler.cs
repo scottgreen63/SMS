@@ -19,6 +19,8 @@ using SMS_Domain.Events;
 using SMS_Domain.Common;
 
 using Domain.Common;
+using Microsoft.Extensions.Hosting;
+using SMS_Application.Common;
 
 namespace SMS_Application.EventHandlers;
 
@@ -37,7 +39,10 @@ public class EmailNotificationEventHandler : BaseIntegrationEventHandler<EmailNo
     private readonly ISMSApplicationGroupService _applicationGroupService;
     private readonly ISMSStakeholderGroupService _stakeholderGroupService;
     private readonly ISMSOrganizationalGroupService _organizationalGroupService;
+    private readonly SMSSystemService _systemService;
+    private readonly ICurrentUserService _currentUserService;
     private readonly bool _useSimulation;
+    private readonly IHostEnvironment _environment;
 
     public EmailNotificationEventHandler(
         ILogger<EmailNotificationEventHandler> logger,
@@ -46,7 +51,10 @@ public class EmailNotificationEventHandler : BaseIntegrationEventHandler<EmailNo
         ISMSApplicationGroupService applicationGroupService,
         ISMSStakeholderGroupService stakeholderGroupService,
         ISMSOrganizationalGroupService organizationalGroupService,
-        IOptions<SmtpEmailConfiguration> smtpConfig)
+        IOptions<SmtpEmailConfiguration> smtpConfig,
+        IHostEnvironment environment,
+        SMSSystemService systemService,
+        ICurrentUserService currentUserService)
         : base(logger)
     {
         _logger = logger;
@@ -55,6 +63,9 @@ public class EmailNotificationEventHandler : BaseIntegrationEventHandler<EmailNo
         _applicationGroupService = applicationGroupService ?? throw new ArgumentNullException(nameof(applicationGroupService));
         _stakeholderGroupService = stakeholderGroupService ?? throw new ArgumentNullException(nameof(stakeholderGroupService));
         _organizationalGroupService = organizationalGroupService ?? throw new ArgumentNullException(nameof(organizationalGroupService));
+        _environment = environment ?? throw new ArgumentNullException(nameof(environment));
+        _systemService = systemService ?? throw new ArgumentNullException(nameof(systemService));
+        _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
 
         // Use configuration-based simulation setting
         _useSimulation = smtpConfig?.Value?.UseSimulation ?? false;
@@ -121,6 +132,8 @@ public class EmailNotificationEventHandler : BaseIntegrationEventHandler<EmailNo
                 deliveryResult = await SendRealEmail(integrationEvent, cancellationToken);
             }
 
+            await LogEmailSendActivityAsync(integrationEvent, deliveryResult, cancellationToken).ConfigureAwait(false);
+
             if (deliveryResult.IsSuccess)
             {
                 _logger.LogApplicationInformation("[EMAIL HANDLER] Email notification sent successfully: '{Subject}' to {RecipientCount} recipients", integrationEvent.Subject, integrationEvent.ToRecipients.Count);
@@ -167,6 +180,74 @@ public class EmailNotificationEventHandler : BaseIntegrationEventHandler<EmailNo
             deliveryResult.Value.MessageId);
 
         return Result.Success();
+    }
+
+    private async Task LogEmailSendActivityAsync(
+        EmailNotificationEvent emailEvent,
+        Result deliveryResult,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var deliveryDetails = deliveryResult.IsSuccess
+                ? _useSimulation
+                    ? "Status=SIMULATED"
+                    : "Status=SENT"
+                : $"Status=FAILED; Error={deliveryResult.Error?.Message ?? "Unknown delivery error"}";
+
+            var recipients = string.Join(", ", emailEvent.ToRecipients ?? new List<string>());
+            var ccRecipients = string.Join(", ", emailEvent.CcRecipients ?? new List<string>());
+            var bccRecipients = string.Join(", ", emailEvent.BccRecipients ?? new List<string>());
+            var userCode = ResolveAuditUserCode(emailEvent);
+            var auditEntry = new AuditLogEntry(new AuditLogEntryID(Guid.NewGuid().ToString()))
+            {
+                UserID = userCode,
+                Workstation = Environment.MachineName,
+                EventDateTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                MessageType = "ACTION",
+                Severity = deliveryResult.IsSuccess ? "INFORMATION" : "ERROR",
+                Module = "EmailNotification",
+                Function = "SendEmail",
+                Description = $"Email send activity. Subject='{emailEvent.Subject}'. To=[{recipients}]. Cc=[{ccRecipients}]. Bcc=[{bccRecipients}]. Workflow='{emailEvent.WorkflowType ?? "N/A"}'. {deliveryDetails}"
+            };
+
+            var auditResult = await _systemService
+                .AddAuditLogEntryAsync(auditEntry, CancellationToken.None)
+                .WaitAsync(TimeSpan.FromSeconds(3))
+                .ConfigureAwait(false);
+            if (auditResult.IsFailure)
+            {
+                _logger.LogApplicationWarning("[EMAIL HANDLER] Failed to audit email send activity for '{Subject}'. {Error}",
+                    ApplicationEventIds.Warning,
+                    emailEvent.Subject,
+                    auditResult.Error?.Message ?? "Unknown audit error");
+            }
+        }
+        catch (TimeoutException)
+        {
+            _logger.LogApplicationWarning(
+                "[EMAIL HANDLER] Timed out auditing email send activity for '{Subject}'. Delivery result will be preserved.",
+                ApplicationEventIds.Warning,
+                emailEvent.Subject);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogApplicationError(ex, "[EMAIL HANDLER] Error auditing email send activity for '{Subject}'", emailEvent.Subject);
+        }
+    }
+
+    private string ResolveAuditUserCode(EmailNotificationEvent emailEvent)
+    {
+        if (emailEvent.EmailMetadata.TryGetValue("UserCode", out var metadataUserCode)
+            && metadataUserCode is string userCode
+            && !string.IsNullOrWhiteSpace(userCode))
+        {
+            return userCode.Trim();
+        }
+
+        return string.IsNullOrWhiteSpace(_currentUserService.UserCode)
+            ? "EMAIL-SERVICE"
+            : _currentUserService.UserCode;
     }
 
     private async Task<Result> SimulateEmailDelivery(EmailNotificationEvent emailEvent, CancellationToken cancellationToken)
@@ -223,7 +304,8 @@ public class EmailNotificationEventHandler : BaseIntegrationEventHandler<EmailNo
         var content = new System.Text.StringBuilder();
 
         // RFC 5322 Email Headers
-        content.AppendLine("From: SMS Safety Management System <noreply@flypdx.com>");
+        var senderName = EmailSenderDisplayName.Resolve("SMS Safety Management System", _environment);
+        content.AppendLine($"From: {senderName} <noreply@flypdx.com>");
         content.AppendLine($"To: {string.Join(", ", emailEvent.ToRecipients)}");
 
         if (emailEvent.CcRecipients?.Any() == true)
@@ -275,18 +357,18 @@ public class EmailNotificationEventHandler : BaseIntegrationEventHandler<EmailNo
                 content.AppendLine("<meta charset=\"UTF-8\">");
                 content.AppendLine("</head>");
                 content.AppendLine("<body>");
-                content.AppendLine(emailEvent.Body);
+                content.AppendLine(EmailSenderDisplayName.ApplyToHtml(emailEvent.Body, _environment));
                 content.AppendLine("</body>");
                 content.AppendLine("</html>");
             }
             else
             {
-                content.AppendLine(emailEvent.Body);
+                content.AppendLine(EmailSenderDisplayName.ApplyToHtml(emailEvent.Body, _environment));
             }
         }
         else
         {
-            content.AppendLine(emailEvent.Body);
+            content.AppendLine(EmailSenderDisplayName.ApplyToHtml(emailEvent.Body, _environment));
         }
 
         // Add simulation footer in plain text
@@ -337,7 +419,7 @@ public class EmailNotificationEventHandler : BaseIntegrationEventHandler<EmailNo
 
     private async Task<Result<bool>> ShouldSkipReportStatusEscalationAsync(EmailNotificationEvent emailEvent, CancellationToken cancellationToken)
     {
-        if (!string.Equals(emailEvent.WorkflowType, "HazardSubmissionStatusEscalation", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(emailEvent.WorkflowType, "HazardReportInactionNotifications", StringComparison.OrdinalIgnoreCase))
         {
             return Result.Success(false);
         }

@@ -1,0 +1,48 @@
+@page "/SMSSystem/AuditLog"
+@using Radzen
+@using Radzen.Blazor
+@using SMS_Domain.Entities
+
+<PageTitle>System Audit Log - SMS3</PageTitle>
+
+<PageHeader Title="System Audit Log"
+            Subtitle="Review and purge system audit records"
+            Icon="history">
+    <AdditionalContent>
+        @if (_currentUserService.CanDelete("SMS_System"))
+        {
+            <RadzenButton Text="Purge Audit Log" Icon="delete_forever" ButtonStyle="ButtonStyle.Danger"
+                          Size="ButtonSize.Small" Disabled="@(_isLoading || !_entries.Any())"
+                          Click="@PurgeAsync" />
+        }
+    </AdditionalContent>
+</PageHeader>
+
+<RadzenCard>
+    @if (_isLoading)
+    {
+        <div class="p-3">Loading audit log...</div>
+    }
+    else if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-danger">@_errorMessage</div>
+    }
+    else
+    {
+        <RadzenDataGrid @ref="_grid" Data="@_entries" TItem="AuditLogEntry"
+                        AllowFiltering="true" AllowSorting="true" AllowPaging="true"
+                        PageSize="25" ShowPagingSummary="true"
+                        FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive">
+            <Columns>
+                <RadzenDataGridColumn TItem="AuditLogEntry" Property="EventDateTime" Title="Event Date/Time" Width="180px" />
+                <RadzenDataGridColumn TItem="AuditLogEntry" Property="UserID" Title="User" Width="150px" />
+                <RadzenDataGridColumn TItem="AuditLogEntry" Property="Workstation" Title="Workstation" Width="130px" />
+                <RadzenDataGridColumn TItem="AuditLogEntry" Property="MessageType" Title="Message Type" Width="130px" />
+                <RadzenDataGridColumn TItem="AuditLogEntry" Property="Severity" Title="Severity" Width="110px" />
+                <RadzenDataGridColumn TItem="AuditLogEntry" Property="Module" Title="Module" Width="180px" />
+                <RadzenDataGridColumn TItem="AuditLogEntry" Property="Function" Title="Function" Width="220px" />
+                <RadzenDataGridColumn TItem="AuditLogEntry" Property="Description" Title="Description" MinWidth="350px" />
+            </Columns>
+        </RadzenDataGrid>
+    }
+</RadzenCard>

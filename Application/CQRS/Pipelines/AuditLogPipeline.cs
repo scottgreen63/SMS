@@ -11,6 +11,7 @@ using Microsoft.FeatureManagement;
 using Microsoft.Extensions.Logging;
 using SMS_Application.Interfaces;
 using SMS_Application.Common;
+using SMS_Domain.Enums;
 
 namespace SMS_Application.Pipelines;
 
@@ -45,7 +46,7 @@ public class AuditLogPipeline<TRequest, TResult> : IBasePipeline<TRequest, TResu
         cancellation.ThrowIfCancellationRequested();
 
         var commandName = request.GetType().Name;
-        var currentUserId = _currentUserService.UserDisplayName;
+        var currentUserId = _currentUserService.UserCode;
         var timestamp = DateTime.Now;
 
         // Check if business audit logging is enabled via feature flag
@@ -89,14 +90,16 @@ public class AuditLogPipeline<TRequest, TResult> : IBasePipeline<TRequest, TResu
             if (!ShouldAuditCommand(request))
                 return;
 
+            var requestName = request.GetType().Name;
+            var resourceIdentifier = EntityInformationExtractor.GetResourceIdentifier(request);
             var auditEntry = new AuditLogEntry(new AuditLogEntryID("AL-0000"))
             {
                 UserID = userId,
                 EventDateTime = timestamp.ToString("yyyy-MM-dd HH:mm:ss"),
                 Workstation = Environment.MachineName,
-                Module = request.GetType().Namespace ?? "SMS_Application",
-                Function = request.GetType().Name,
-                MessageType = GetAuditEventType(request),
+                Module = AuditLogNaming.ResolveModuleName(requestName, resourceIdentifier),
+                Function = AuditLogNaming.ResolveFunctionName(requestName),
+                MessageType = AuditMessageType.Command,
                 Description = GetAuditDescription(request, result),
                 Severity = result.IsSuccess ? "INFORMATION" : "WARNING"
             };
@@ -127,14 +130,16 @@ public class AuditLogPipeline<TRequest, TResult> : IBasePipeline<TRequest, TResu
     {
         try
         {
+            var requestName = request.GetType().Name;
+            var resourceIdentifier = EntityInformationExtractor.GetResourceIdentifier(request);
             var auditEntry = new AuditLogEntry(new AuditLogEntryID("AL-0000"))
             {
                 UserID = userId,
                 EventDateTime = timestamp.ToString("yyyy-MM-dd HH:mm:ss"),
                 Workstation = Environment.MachineName,
-                Module = request.GetType().Namespace ?? "SMS_Application",
-                Function = request.GetType().Name,
-                MessageType = "COMMAND_FAILED",
+                Module = AuditLogNaming.ResolveModuleName(requestName, resourceIdentifier),
+                Function = AuditLogNaming.ResolveFunctionName(requestName),
+                MessageType = AuditMessageType.Command,
                 Description = $"Command {request.GetType().Name} failed: {exception.Message}",
                 Severity = "ERROR"
             };
@@ -152,37 +157,7 @@ public class AuditLogPipeline<TRequest, TResult> : IBasePipeline<TRequest, TResu
     /// </summary>
     private static bool ShouldAuditCommand(TRequest request)
     {
-        return EntityInformationExtractor.IsAuditableCommand(request) || EntityInformationExtractor.IsReadQuery(request);
-    }
-
-    /// <summary>
-    /// Get audit event type based on command interfaces
-    /// </summary>
-    private static string GetAuditEventType(TRequest request)
-    {
-        return EntityInformationExtractor.GetActionType(request) switch
-        {
-            "CREATE" => "ENTITY_CREATED",
-            "UPDATE" => "ENTITY_UPDATED",
-            "DELETE" => "ENTITY_DELETED",
-            "READ" => "DATA_ACCESSED",
-            _ => GetLegacyEventType(request)
-        };
-    }
-
-    /// <summary>
-    /// Get legacy event type for backward compatibility
-    /// </summary>
-    private static string GetLegacyEventType(TRequest request)
-    {
-        var requestName = request.GetType().Name;
-        
-        if (requestName.Contains("Validate"))
-            return "VALIDATION_PERFORMED";
-        if (requestName.Contains("Authenticate"))
-            return "AUTHENTICATION_ATTEMPT";
-            
-        return "BUSINESS_ACTION";
+        return EntityInformationExtractor.IsAuditableCommand(request);
     }
 
     /// <summary>
@@ -190,7 +165,7 @@ public class AuditLogPipeline<TRequest, TResult> : IBasePipeline<TRequest, TResu
     /// </summary>
     private static string GetAuditDescription(TRequest request, TResult result)
     {
-        var action = GetAuditEventType(request);
+        var action = EntityInformationExtractor.GetActionType(request);
         var status = result.IsSuccess ? "successfully" : "with errors";
         var entityInfo = EntityInformationExtractor.GetEntityInfo(request);
         

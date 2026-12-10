@@ -115,7 +115,8 @@ public static class EntityInformationExtractor
     /// </summary>
     public static bool IsAuditableCommand<TRequest>(TRequest request) where TRequest : IRequest
     {
-        return request is ICreateCommand or IUpdateCommand or IDeleteCommand or IAuditableCommand;
+        return request is not IReadQuery
+            && (request is ICreateCommand or IUpdateCommand or IDeleteCommand or IAuditableCommand);
     }
 
     /// <summary>

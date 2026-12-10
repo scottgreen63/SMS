@@ -18,6 +18,16 @@ public sealed class AuditMessageType : IEquatable<AuditMessageType>
     #region Static Instances
 
     /// <summary>
+    /// Read/query operations.
+    /// </summary>
+    public static readonly AuditMessageType Query = new("QUERY", "Query and data-access operations");
+
+    /// <summary>
+    /// Create, update, delete, and other command operations.
+    /// </summary>
+    public static readonly AuditMessageType Command = new("COMMAND", "Command and business operations");
+
+    /// <summary>
     /// CRUD Read operations (Queries) - Data access and retrieval
     /// </summary>
     public static readonly AuditMessageType CrudRead = new("READ", "Data read/query operations");
@@ -98,6 +108,8 @@ public sealed class AuditMessageType : IEquatable<AuditMessageType>
     /// </summary>
     public static IEnumerable<AuditMessageType> GetAll()
     {
+        yield return Query;
+        yield return Command;
         yield return CrudRead;
         yield return CrudCreate;
         yield return CrudUpdate;

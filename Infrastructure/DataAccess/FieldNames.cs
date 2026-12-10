@@ -126,6 +126,33 @@ public static class FieldNames
     public static string fSMSApplicationUserTwoFactorLockedUntil => _fSMSApplicationUserTwoFactorLockedUntil.Value;
 
     /// <summary>
+    /// System audit log table fields (tbls_AuditLog)
+    /// </summary>
+    private static readonly Lazy<string> _fAuditLogUserID = new(() => "fldv_UserID");
+    public static string fAuditLogUserID => _fAuditLogUserID.Value;
+
+    private static readonly Lazy<string> _fAuditLogWorkstation = new(() => "fldv_Workstation");
+    public static string fAuditLogWorkstation => _fAuditLogWorkstation.Value;
+
+    private static readonly Lazy<string> _fAuditLogEventDateTime = new(() => "fldd_EventDateTime");
+    public static string fAuditLogEventDateTime => _fAuditLogEventDateTime.Value;
+
+    private static readonly Lazy<string> _fAuditLogMessageType = new(() => "fldv_MessageType");
+    public static string fAuditLogMessageType => _fAuditLogMessageType.Value;
+
+    private static readonly Lazy<string> _fAuditLogSeverity = new(() => "fldv_Severity");
+    public static string fAuditLogSeverity => _fAuditLogSeverity.Value;
+
+    private static readonly Lazy<string> _fAuditLogModule = new(() => "fldv_Module");
+    public static string fAuditLogModule => _fAuditLogModule.Value;
+
+    private static readonly Lazy<string> _fAuditLogFunction = new(() => "fldv_Function");
+    public static string fAuditLogFunction => _fAuditLogFunction.Value;
+
+    private static readonly Lazy<string> _fAuditLogDescription = new(() => "fldv_Description");
+    public static string fAuditLogDescription => _fAuditLogDescription.Value;
+
+    /// <summary>
     /// SMS Organizational Users table (tbld_SMSOrganizationalUsers)
     /// </summary>
     private static readonly Lazy<string> _fSMSOrganizationalUserCode = new Lazy<string>(() => "fldv_Code");

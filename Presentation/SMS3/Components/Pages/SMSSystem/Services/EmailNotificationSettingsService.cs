@@ -448,9 +448,9 @@ public sealed class EmailNotificationSettingsService : IEmailNotificationSetting
             return new TriggerMetadata("ScheduledTask:MitigationTargetDateNotification", "Mitigation target-date scan trigger");
         }
 
-        if (string.Equals(notificationType, "HazardSubmissionStatusEscalation", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(notificationType, "HazardReportInactionNotifications", StringComparison.OrdinalIgnoreCase))
         {
-            return new TriggerMetadata("ScheduledTask:HazardSubmissionStatusEscalation", "Report status escalation scan + API escalation");
+            return new TriggerMetadata("ScheduledTask:HazardReportInactionNotifications", "Hazard report inaction scan");
         }
 
         if (notificationType.StartsWith("UINotification", StringComparison.OrdinalIgnoreCase))

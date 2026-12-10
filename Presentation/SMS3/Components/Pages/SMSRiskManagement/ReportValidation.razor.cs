@@ -26,6 +26,8 @@ public partial class ReportValidation : ComponentBase
 
     [Inject] private INotificationHelper _notificationHelper { get; set; } = default!;
     [Inject] private DialogService _dialogService { get; set; } = default!;
+    [Inject] private INotificationExecutionConfirmationService _notificationExecutionConfirmation { get; set; } = default!;
+    [Inject] private IEmailNotificationExecutionModeResolver _emailNotificationExecutionModeResolver { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
 
@@ -680,6 +682,11 @@ public partial class ReportValidation : ComponentBase
 
             if (existingInvestigation is not null)
             {
+                if (!await ConfirmInvestigatorAssignmentNotificationAsync())
+                {
+                    return;
+                }
+
                 existingInvestigation.Status = InvestigationStatus.InvestigatorAssigned;
                 existingInvestigation.AssignedInvestigatorId = _leadInvestigator;
                 existingInvestigation.UpdatedBy = _currentUserService?.UserCode;
@@ -699,13 +706,14 @@ public partial class ReportValidation : ComponentBase
                 // Navigate to existing investigation
                 if (emailQueued)
                 {
-                    await _notificationHelper.ShowSuccessAsync($"Loading existing investigation {updatedInvestigation.Code}. Notification email queued.");
+                    await _notificationHelper.ShowSuccessAsync(
+                        $"Loading existing investigation {updatedInvestigation.Code}. Investigator assignment notification {GetInvestigatorAssignmentNotificationOutcomeText()}.");
                 }
                 else
                 {
                     await _notificationHelper.ShowSuccessAsync($"Loading existing investigation {updatedInvestigation.Code}");
                 }
-                var navigationUrl = $"/SMSRiskManagement/Investigations/{updatedInvestigation.Code}/{_reportHazard.Code}";
+                var navigationUrl = ResolvePostAssignmentNavigationUrl(updatedInvestigation.Code, _reportHazard.Code);
                 _logger.LogInformation("Navigating to existing investigation: {Url}", navigationUrl);
                 bool flowControl = await UpdateReportStatus(ReportId, ReportStatus.UnderInvestigation);
                 if (!flowControl)
@@ -718,6 +726,11 @@ public partial class ReportValidation : ComponentBase
             }
             else
             {
+                if (!await ConfirmInvestigatorAssignmentNotificationAsync())
+                {
+                    return;
+                }
+
                 // Create new investigation
                 var investigationCode = $"IN-0000";
                 var investigationId = new InvestigationID(investigationCode);
@@ -739,13 +752,14 @@ public partial class ReportValidation : ComponentBase
                     var emailQueued = await QueueInvestigationCreatedEmailAsync(newInvestigation, isExistingInvestigation: false);
                     if (emailQueued)
                     {
-                        await _notificationHelper.ShowSuccessAsync($"Investigation {newInvestigation.Code} created and notification email queued.");
+                        await _notificationHelper.ShowSuccessAsync(
+                            $"Investigation {newInvestigation.Code} created and investigator assignment notification {GetInvestigatorAssignmentNotificationOutcomeText()}.");
                     }
                     else
                     {
                         await _notificationHelper.ShowSuccessAsync($"Investigation {newInvestigation.Code} created.");
                     }
-                    var navigationUrl = $"/SMSRiskManagement/Investigations/{newInvestigation.Code}/{_reportHazard.Code}";
+                    var navigationUrl = ResolvePostAssignmentNavigationUrl(newInvestigation.Code, _reportHazard.Code);
                     _logger.LogInformation("Navigating to new investigation: {Url}", navigationUrl);
 
                     bool flowControl = await UpdateReportStatus(ReportId, ReportStatus.UnderInvestigation);
@@ -804,7 +818,7 @@ public partial class ReportValidation : ComponentBase
                 body: body,
                 isHtmlContent: true,
                 reportId: ReportId,
-                workflowType: "InvestigationCreatedFromValidation",
+                workflowType: "InvestigatorAssignmentNotification",
                 relatedEntityType: "Investigation",
                 relatedEntityId: investigation.Code,
                 ccRecipients: ccRecipients,
@@ -844,18 +858,46 @@ public partial class ReportValidation : ComponentBase
 
     private EventExecutionMode ResolveInvestigationNotificationExecutionMode()
     {
-        var configuredMode = _configuration.GetValue<string>("NotificationEvents:InvestigationCreatedFromValidation:Channels:Email:ExecutionMode");
+        return _emailNotificationExecutionModeResolver.ResolveExecutionMode(
+                   "InvestigatorAssignmentNotification",
+                   NotificationExecutionMode.Manual)
+               == NotificationExecutionMode.Immediate
+            ? EventExecutionMode.Immediate
+            : EventExecutionMode.Manual;
+    }
 
-        if (Enum.TryParse<EventExecutionMode>(configuredMode, ignoreCase: true, out var executionMode))
+    private Task<bool> ConfirmInvestigatorAssignmentNotificationAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_leadInvestigator))
         {
-            return executionMode;
+            return Task.FromResult(true);
         }
 
-        _logger.LogWarning(
-            "Invalid or missing execution mode for InvestigationCreatedFromValidation email notification: {ConfiguredMode}. Defaulting to Manual.",
-            configuredMode ?? "(null)");
+        return _notificationExecutionConfirmation.ConfirmEmailExecutionAsync(
+            "InvestigatorAssignmentNotification",
+            "Investigator Assignment Notification");
+    }
 
-        return EventExecutionMode.Manual;
+    private string ResolvePostAssignmentNavigationUrl(string investigationCode, string hazardCode)
+    {
+        var currentUserCode = _currentUserService?.UserCode?.Trim();
+        var assignedInvestigatorCode = _leadInvestigator?.Trim();
+
+        if (!string.IsNullOrWhiteSpace(currentUserCode)
+            && !string.IsNullOrWhiteSpace(assignedInvestigatorCode)
+            && string.Equals(currentUserCode, assignedInvestigatorCode, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"/SMSRiskManagement/Investigations/{investigationCode}/{hazardCode}";
+        }
+
+        return "/SMSRiskManagement/ReportProcessing?tab=investigation&releaseReportLock=true";
+    }
+
+    private string GetInvestigatorAssignmentNotificationOutcomeText()
+    {
+        return ResolveInvestigationNotificationExecutionMode() == EventExecutionMode.Immediate
+            ? "sent immediately"
+            : "queued in Notification Management for manual execution";
     }
 
     private async Task<(List<string> ToRecipients, List<string> CcRecipients)> BuildInvestigationNotificationRecipientsAsync()

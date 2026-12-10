@@ -111,10 +111,10 @@ public partial class EventBusQueueManager
                 suffixParts.Add(mitigationTimingDisplay);
             }
 
-            var statusEscalationTimingDisplay = GetHazardSubmissionStatusEscalationTimingDisplay(queuedEvent.EventData);
-            if (!string.IsNullOrWhiteSpace(statusEscalationTimingDisplay))
+            var reportInactionTimingDisplay = GetHazardReportInactionTimingDisplay(queuedEvent.EventData);
+            if (!string.IsNullOrWhiteSpace(reportInactionTimingDisplay))
             {
-                suffixParts.Add(statusEscalationTimingDisplay);
+                suffixParts.Add(reportInactionTimingDisplay);
             }
         }
 
@@ -251,7 +251,7 @@ public partial class EventBusQueueManager
         return $"{FormatCount(daysUntil, "Day")} Until Target";
     }
 
-    private string GetHazardSubmissionStatusEscalationTimingDisplay(string? eventData)
+    private string GetHazardReportInactionTimingDisplay(string? eventData)
     {
         if (string.IsNullOrWhiteSpace(eventData))
         {
@@ -263,12 +263,12 @@ public partial class EventBusQueueManager
             using var doc = System.Text.Json.JsonDocument.Parse(eventData);
             var root = doc.RootElement;
             var workflowType = FirstString(root, "WorkflowType", "workflowType");
-            if (!string.Equals(workflowType, "HazardSubmissionStatusEscalation", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(workflowType, "HazardReportInactionNotifications", StringComparison.OrdinalIgnoreCase))
             {
                 return string.Empty;
             }
 
-            var thresholdHours = _configuration.GetValue<int?>("NotificationEvents:HazardSubmissionStatusEscalation:Schedule:StatusEscalationThresholdHours") ?? 48;
+            var thresholdHours = _configuration.GetValue<int?>("NotificationEvents:HazardReportInactionNotifications:Schedule:StatusEscalationThresholdHours") ?? 48;
             if (thresholdHours < 0)
             {
                 thresholdHours = 48;
@@ -720,7 +720,9 @@ public partial class EventBusQueueManager
             }
 
             var queuedEvent = eventResult.Value;
-            var isEmailPreviewEvent = queuedEvent.EventCategory == EventCategory.IntegrationEvent && queuedEvent.EventType == SMS_Domain.Enums.EventType.EmailNotification.Value;
+            var isPendingEvent = IsStatus(queuedEvent.Status, QueuedEventStatus.Pending);
+            var isEmailPreviewEvent = IsEventCategory(queuedEvent.EventCategory, EventCategory.IntegrationEvent)
+                && string.Equals(queuedEvent.EventType, SMS_Domain.Enums.EventType.EmailNotification.Value, StringComparison.OrdinalIgnoreCase);
 
             // Check for IntegrationEvent and Email Notification
             if (isEmailPreviewEvent)
@@ -791,8 +793,7 @@ public partial class EventBusQueueManager
                         ? "SMS Integrated Email Template"
                         : "Generic Email Template";
 
-                    var deferSendToQueueExecution = templateSelection == true
-                        && queuedEvent.Status == QueuedEventStatus.Pending;
+                    var deferSendToQueueExecution = templateSelection == true && isPendingEvent;
 
                     var dialogParameters = new Dictionary<string, object?>
                     {
@@ -805,11 +806,11 @@ public partial class EventBusQueueManager
                         ? await _dialogService.OpenAsync<Components.IntegratedEmailCompose>(
                             string.Empty,
                             dialogParameters,
-                            new DialogOptions { Width = "1050px", Height = "900px", Resizable = true, Draggable = true, ShowClose = false, ShowTitle = false, CssClass = "sms-email-compose-dialog" })
+                            new DialogOptions { Width = "1050px", Height = "1000px", Resizable = true, Draggable = true, ShowClose = false, ShowTitle = false, CssClass = "sms-email-compose-dialog" })
                         : await _dialogService.OpenAsync<Components.GenericEmailCompose>(
                             string.Empty,
                             dialogParameters,
-                            new DialogOptions { Width = "1050px", Height = "900px", Resizable = true, Draggable = true, ShowClose = false, ShowTitle = false, CssClass = "sms-email-compose-dialog" });
+                            new DialogOptions { Width = "1050px", Height = "1000px", Resizable = true, Draggable = true, ShowClose = false, ShowTitle = false, CssClass = "sms-email-compose-dialog" });
 
                     var emailSent = dialogResult is bool sent && sent;
 
@@ -819,7 +820,7 @@ public partial class EventBusQueueManager
                         return;
                     }
 
-                    if (queuedEvent.Status != QueuedEventStatus.Pending)
+                    if (!isPendingEvent)
                     {
                         await _notificationHelper.ShowSuccessAsync("Email Re-Sent: Email was sent again without changing the original queue record.", 3000);
 
@@ -845,6 +846,25 @@ public partial class EventBusQueueManager
                         await LoadStatistics();
                         return;
                     }
+
+                    var executeResult = await _mediator.SendAsync(
+                        new ExecuteQueuedEventCommand(queueCode, "ManualUI"),
+                        CancellationToken.None);
+
+                    if (executeResult.IsSuccess)
+                    {
+                        await _notificationHelper.ShowSuccessAsync("Email Sent: The queued email was delivered and the queue event was marked processed.", 4000);
+                        _logger.LogInformation("Integrated compose email sent and queued event {QueueCode} processed.", queueCode);
+                    }
+                    else
+                    {
+                        await _notificationHelper.ShowErrorAsync($"Email Send Failed: {executeResult.Error?.Message ?? "The queued email could not be delivered."}", 5000);
+                        _logger.LogWarning("Integrated compose email failed for queued event {QueueCode}: {Error}", queueCode, executeResult.Error?.Message ?? "Unknown error");
+                    }
+
+                    await LoadQueuedEvents();
+                    await LoadStatistics();
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -1709,6 +1729,14 @@ public partial class EventBusQueueManager
     #endregion
 
     #region Helper Classes
+
+    private static bool IsStatus(QueuedEventStatus? actual, QueuedEventStatus expected)
+        => actual is not null
+            && string.Equals(actual.Value, expected.Value, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsEventCategory(EventCategory? actual, EventCategory expected)
+        => actual is not null
+            && string.Equals(actual.Value, expected.Value, StringComparison.OrdinalIgnoreCase);
 
     private record FilterOption<T>(T Value, string Text);
 

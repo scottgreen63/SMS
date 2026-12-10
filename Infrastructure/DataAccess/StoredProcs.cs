@@ -21,6 +21,12 @@ namespace SMS_Infrastructure.Common
         private static readonly Lazy<string> _sp_AddAuditLogEntry = new Lazy<string>(() => "sp_AddAuditLogEntry");
         public static string sp_AddAuditLogEntry => _sp_AddAuditLogEntry.Value;
 
+        private static readonly Lazy<string> _pr_AuditLog_GetAll = new(() => "pr_AuditLog_GetAll");
+        public static string pr_AuditLog_GetAll => _pr_AuditLog_GetAll.Value;
+
+        private static readonly Lazy<string> _pr_AuditLog_DeleteAll = new(() => "pr_AuditLog_DeleteAll");
+        public static string pr_AuditLog_DeleteAll => _pr_AuditLog_DeleteAll.Value;
+
         #region SMS Application User Stored Procedures
 
         /// <summary>

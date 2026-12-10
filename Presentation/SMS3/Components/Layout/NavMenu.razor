@@ -175,6 +175,10 @@
                                     <!-- <RadzenMenuItem Text="System Configuration" Value='"/SMSSystem/SMSConfiguration/SMSConfiguration"' Icon="settings"></RadzenMenuItem> -->
                                     <!-- EVENT BUS /SMSSystem/EventBus/QueueManager-->
                                     <RadzenMenuItem Text="Notification Management" Value='"/SMSSystem/EventBus/QueueManager"' Icon="person"></RadzenMenuItem>
+                                    @if (_currentUserService.CanRead("SMS_System"))
+                                    {
+                                        <RadzenMenuItem Text="System Audit Log" Value='"/SMSSystem/AuditLog"' Icon="history"></RadzenMenuItem>
+                                    }
                                     <!-- User Management -->
                                     @if (_currentUserService.CanRead("SMS_System_UserManagement_Application") || _currentUserService.CanRead("SMS_System_UserManagement_Stakeholder") || _currentUserService.CanRead("SMS_System_UserManagement_Organization"))
                                     {
