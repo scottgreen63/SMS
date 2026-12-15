@@ -25,6 +25,11 @@ public interface IRecordLockLeaseCoordinator
         Func<string, bool, string, Task> publishAsync,
         string action);
 
+    Task ForceReleaseLockAsync(
+        string lockKey,
+        Func<string, bool, string, Task> publishAsync,
+        string action);
+
     void StopHeartbeat(string ownerToken);
 }
 
@@ -113,6 +118,30 @@ public sealed class RecordLockLeaseCoordinator : IRecordLockLeaseCoordinator
         }
     }
 
+    public async Task ForceReleaseLockAsync(
+        string lockKey,
+        Func<string, bool, string, Task> publishAsync,
+        string action)
+    {
+        if (string.IsNullOrWhiteSpace(lockKey))
+        {
+            return;
+        }
+
+        var ownerTokens = _ownedLockByOwnerToken
+            .Where(x => string.Equals(x.Value, lockKey, StringComparison.OrdinalIgnoreCase))
+            .Select(x => x.Key)
+            .ToArray();
+
+        foreach (var ownerToken in ownerTokens)
+        {
+            StopHeartbeat(ownerToken);
+        }
+
+        RecordLockStateStore.SetReleased(lockKey);
+        await publishAsync(lockKey, false, action);
+    }
+
     public void StopHeartbeat(string ownerToken)
     {
         if (string.IsNullOrWhiteSpace(ownerToken))
@@ -172,7 +201,19 @@ public sealed class RecordLockLeaseCoordinator : IRecordLockLeaseCoordinator
                     }
 
                     RecordLockStateStore.SetLocked(lockKey, userCode, DateTime.UtcNow);
-                    await publishAsync(lockKey, true, "Heartbeat").ConfigureAwait(false);
+
+                    try
+                    {
+                        await publishAsync(lockKey, true, "Heartbeat").ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (lease.CancellationTokenSource.IsCancellationRequested)
+                    {
+                        break;
+                    }
+                    catch
+                    {
+                        // A transient notification failure must not stop the lock heartbeat.
+                    }
                 }
             }
             catch (OperationCanceledException)

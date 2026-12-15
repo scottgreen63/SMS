@@ -174,8 +174,11 @@
                                 <RadzenMenuItem Text="System" Icon="settings" class="sms-menu-item">
                                     <!-- <RadzenMenuItem Text="System Configuration" Value='"/SMSSystem/SMSConfiguration/SMSConfiguration"' Icon="settings"></RadzenMenuItem> -->
                                     <!-- EVENT BUS /SMSSystem/EventBus/QueueManager-->
-                                    <RadzenMenuItem Text="Notification Management" Value='"/SMSSystem/EventBus/QueueManager"' Icon="person"></RadzenMenuItem>
-                                    @if (_currentUserService.CanRead("SMS_System"))
+                                    @if (_currentUserService.CanRead("SMS_System_NotificationManagement"))
+                                    {
+                                        <RadzenMenuItem Text="Notification Management" Value='"/SMSSystem/EventBus/QueueManager"' Icon="person"></RadzenMenuItem>
+                                    }
+                                    @if (_currentUserService.CanRead("SMS_System_AuditLog") && _currentUserService.UserRoleName == "SMS ADMIN")
                                     {
                                         <RadzenMenuItem Text="System Audit Log" Value='"/SMSSystem/AuditLog"' Icon="history"></RadzenMenuItem>
                                     }
@@ -282,7 +285,7 @@
 
 
 
-                    @if (_currentUserService.CanRead("SMS_System"))
+                    @if (_currentUserService.CanRead("SMS_System_NotificationManagement"))
                     {
                         <div class="nav-item me-2">
                             <button type="button"
@@ -326,7 +329,11 @@
                                                 var owner = string.IsNullOrWhiteSpace(activeLock.LockedByUserCode)
                                                     ? "Unknown"
                                                     : activeLock.LockedByUserCode;
-                                                <RadzenMenuItem Text="@($"{activeLock.ReportCode} | {owner}")" Icon="lock" />
+                                                <RadzenMenuItem Text="@($"{activeLock.ReportCode} | {owner}")" Icon="lock">
+                                                    <RadzenMenuItem Text="Force release lock"
+                                                                     Icon="lock_open"
+                                                                     Click="@(args => ForceReleaseLockAsync(activeLock))" />
+                                                </RadzenMenuItem>
                                             }
                                         }
                                         else

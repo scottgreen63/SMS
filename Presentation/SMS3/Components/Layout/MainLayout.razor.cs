@@ -114,6 +114,24 @@ public partial class MainLayout
 
         if (IsRecordLockEvent(title))
         {
+            if (title.Contains(LiveUpdateEventNames.RecordEditReleased, StringComparison.OrdinalIgnoreCase)
+                && message.Contains("StaleTimeout", StringComparison.OrdinalIgnoreCase))
+            {
+                var lockKey = LiveUpdateRecordLockMessage.TryExtractLockKey(message);
+                var recordCode = lockKey;
+                if (!string.IsNullOrWhiteSpace(lockKey)
+                    && LiveUpdateRecordLock.TryGetReportCode(lockKey, out var reportCode))
+                {
+                    recordCode = reportCode;
+                }
+
+                await InvokeAsync(() => _dialogService.Alert(
+                    $"Your edit lock for record {recordCode} has expired because its heartbeat was lost. Any unsaved changes may not be protected.",
+                    "Record Lock Lost",
+                    new AlertOptions { OkButtonText = "OK" }));
+                return;
+            }
+
             if (!IsRecordLockToastEnabled())
             {
                 return;

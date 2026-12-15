@@ -567,6 +567,47 @@ public partial class NavMenu
             "NavigationAway");
     }
 
+    private async Task ForceReleaseLockAsync(RecordLockInfo lockInfo)
+    {
+        if (!CanViewActiveUsers || lockInfo is null || string.IsNullOrWhiteSpace(lockInfo.LockKey))
+        {
+            return;
+        }
+
+        var owner = string.IsNullOrWhiteSpace(lockInfo.LockedByUserCode)
+            ? "Unknown"
+            : lockInfo.LockedByUserCode;
+        var confirmed = await _dialogService.Confirm(
+            $"Force release the lock for {lockInfo.ReportCode} owned by {owner}? The current editor will lose its lock.",
+            "Force Release Record Lock",
+            new ConfirmOptions
+            {
+                OkButtonText = "Force Release",
+                CancelButtonText = "Cancel"
+            });
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        await _recordLockLeaseCoordinator.ForceReleaseLockAsync(
+            lockInfo.LockKey,
+            async (lockKey, isLocked, action) =>
+            {
+                RecordLockStateStore.SetReleased(lockKey);
+                await EventBusDispatcher.DispatchNotificationAsync(
+                    NotificationSeverity.Info,
+                    LiveUpdateEventNames.RecordEditReleased,
+                    LiveUpdateRecordLockMessage.Build(lockKey, action, _currentUserService?.UserCode),
+                    3000);
+            },
+            "ForcedRelease");
+
+        RefreshActiveUserSessions();
+        await InvokeAsync(StateHasChanged);
+    }
+
     private async Task OnLogoutClick()
     {
         _isLogoutInitiated = true;

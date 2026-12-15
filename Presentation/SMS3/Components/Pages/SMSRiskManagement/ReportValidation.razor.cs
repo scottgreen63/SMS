@@ -101,11 +101,7 @@ public partial class ReportValidation : ComponentBase
 
     public void Dispose()
     {
-        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
-        if (!string.IsNullOrWhiteSpace(_activeValidationLockKey))
-        {
-            _ = InvokeAsync(() => ReleaseActiveValidationLockAsync("NavigationAway"));
-        }
+        _ = InvokeAsync(() => ReleaseAllOwnedLocksAsync("NavigationAway"));
     }
 
     private string BuildValidationLockKey(string reportId)
@@ -153,6 +149,15 @@ public partial class ReportValidation : ComponentBase
         await _recordLockLeaseCoordinator.OnLockReleasedAsync(
             BuildCurrentSessionKey(),
             lockKey,
+            _currentUserService?.UserCode,
+            PublishValidationLockAsync,
+            action);
+    }
+
+    private async Task ReleaseAllOwnedLocksAsync(string action)
+    {
+        _activeValidationLockKey = string.Empty;
+        await _recordLockLeaseCoordinator.ReleaseOwnedLocksAsync(
             _currentUserService?.UserCode,
             PublishValidationLockAsync,
             action);
@@ -455,7 +460,7 @@ public partial class ReportValidation : ComponentBase
 
     private async Task BackToProcessingQueue()
     {
-        await ReleaseActiveValidationLockAsync("Cancel");
+        await ReleaseAllOwnedLocksAsync("Cancel");
         _navigation.NavigateToSecure("/SMSRiskManagement/ReportProcessing");
     }
 
@@ -713,16 +718,14 @@ public partial class ReportValidation : ComponentBase
                 {
                     await _notificationHelper.ShowSuccessAsync($"Loading existing investigation {updatedInvestigation.Code}");
                 }
-                var navigationUrl = ResolvePostAssignmentNavigationUrl(updatedInvestigation.Code, _reportHazard.Code);
-                _logger.LogInformation("Navigating to existing investigation: {Url}", navigationUrl);
                 bool flowControl = await UpdateReportStatus(ReportId, ReportStatus.UnderInvestigation);
                 if (!flowControl)
                 {
                     throw new Exception($"Failed to Update Report Status during exsiting investigation: {DomainErrors.ReportValidationError.CreateFailed.Message}");
                 }
-                await Task.Delay(1500);
-                // ?? SECURE NAVIGATION - Navigate to existing investigation
-                _navigation.NavigateToSecure(navigationUrl);
+                await ReleaseAllOwnedLocksAsync("InvestigatorAssignmentCompleted");
+                _logger.LogInformation("Returning to ReportProcessing after existing investigation assignment for {InvestigationCode}", updatedInvestigation.Code);
+                _navigation.NavigateToSecure("/SMSRiskManagement/ReportProcessing");
             }
             else
             {
@@ -759,17 +762,14 @@ public partial class ReportValidation : ComponentBase
                     {
                         await _notificationHelper.ShowSuccessAsync($"Investigation {newInvestigation.Code} created.");
                     }
-                    var navigationUrl = ResolvePostAssignmentNavigationUrl(newInvestigation.Code, _reportHazard.Code);
-                    _logger.LogInformation("Navigating to new investigation: {Url}", navigationUrl);
-
                     bool flowControl = await UpdateReportStatus(ReportId, ReportStatus.UnderInvestigation);
                     if (!flowControl)
                     {
                         throw new Exception($"Failed to Update Report Status during Create new Investigation: {DomainErrors.ReportValidationError.CreateFailed.Message}");
                     }
-                    await Task.Delay(1500);
-                    // ?? SECURE NAVIGATION - Navigate to new investigation
-                    _navigation.NavigateToSecure(navigationUrl);
+                    await ReleaseAllOwnedLocksAsync("InvestigatorAssignmentCompleted");
+                    _logger.LogInformation("Returning to ReportProcessing after new investigation assignment for {InvestigationCode}", newInvestigation.Code);
+                    _navigation.NavigateToSecure("/SMSRiskManagement/ReportProcessing");
                 }
                 else
                 {
@@ -876,21 +876,6 @@ public partial class ReportValidation : ComponentBase
         return _notificationExecutionConfirmation.ConfirmEmailExecutionAsync(
             "InvestigatorAssignmentNotification",
             "Investigator Assignment Notification");
-    }
-
-    private string ResolvePostAssignmentNavigationUrl(string investigationCode, string hazardCode)
-    {
-        var currentUserCode = _currentUserService?.UserCode?.Trim();
-        var assignedInvestigatorCode = _leadInvestigator?.Trim();
-
-        if (!string.IsNullOrWhiteSpace(currentUserCode)
-            && !string.IsNullOrWhiteSpace(assignedInvestigatorCode)
-            && string.Equals(currentUserCode, assignedInvestigatorCode, StringComparison.OrdinalIgnoreCase))
-        {
-            return $"/SMSRiskManagement/Investigations/{investigationCode}/{hazardCode}";
-        }
-
-        return "/SMSRiskManagement/ReportProcessing?tab=investigation&releaseReportLock=true";
     }
 
     private string GetInvestigatorAssignmentNotificationOutcomeText()

@@ -9,12 +9,12 @@
             Subtitle="Review and purge system audit records"
             Icon="history">
     <AdditionalContent>
-        @if (_currentUserService.CanDelete("SMS_System"))
+       @*  @if (_currentUserService.CanDelete("SMS_System"))
         {
             <RadzenButton Text="Purge Audit Log" Icon="delete_forever" ButtonStyle="ButtonStyle.Danger"
                           Size="ButtonSize.Small" Disabled="@(_isLoading || !_entries.Any())"
                           Click="@PurgeAsync" />
-        }
+        } *@
     </AdditionalContent>
 </PageHeader>
 

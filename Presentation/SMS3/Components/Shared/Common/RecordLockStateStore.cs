@@ -269,15 +269,15 @@ public static class RecordLockStateStore
     {
         var staleBeforeUtc = DateTime.UtcNow.Subtract(LockStaleThreshold);
 
-        var fallbackStaleKeys = _fallbackLockedKeys
+        var fallbackStaleLocks = _fallbackLockedKeys
             .Where(x => x.Value.LastHeartbeatUtc < staleBeforeUtc)
-            .Select(x => x.Key)
+            .Select(x => x.Value)
             .ToList();
 
-        foreach (var staleKey in fallbackStaleKeys)
+        foreach (var staleLock in fallbackStaleLocks)
         {
-            _fallbackLockedKeys.TryRemove(staleKey, out _);
-            PublishStaleTimeoutRelease(staleKey);
+            _fallbackLockedKeys.TryRemove(staleLock.LockKey, out _);
+            PublishStaleTimeoutRelease(staleLock.LockKey, staleLock.LockedByUserCode);
         }
 
         var store = ServiceLocator.Current?.GetService<IRecordLockStore>();
@@ -286,14 +286,19 @@ public static class RecordLockStateStore
             return;
         }
 
+        var staleStoreLocks = concreteStore.GetActiveLocks()
+            .Where(x => x.LastHeartbeatUtc < staleBeforeUtc)
+            .ToList();
         var removedStoreKeys = concreteStore.RemoveStaleLocks(staleBeforeUtc);
         foreach (var staleKey in removedStoreKeys)
         {
-            PublishStaleTimeoutRelease(staleKey);
+            var staleLock = staleStoreLocks.FirstOrDefault(x =>
+                string.Equals(x.LockKey, staleKey, StringComparison.OrdinalIgnoreCase));
+            PublishStaleTimeoutRelease(staleKey, staleLock?.LockedByUserCode);
         }
     }
 
-    private static void PublishStaleTimeoutRelease(string? lockKey)
+    private static void PublishStaleTimeoutRelease(string? lockKey, string? lockedByUserCode)
     {
         if (string.IsNullOrWhiteSpace(lockKey))
         {
@@ -308,7 +313,8 @@ public static class RecordLockStateStore
                     NotificationSeverity.Info,
                     LiveUpdateEventNames.RecordEditReleased,
                     LiveUpdateRecordLockMessage.Build(lockKey!, "StaleTimeout"),
-                    3000);
+                    3000,
+                    targetUserCode: lockedByUserCode);
             }
             catch
             {
