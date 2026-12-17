@@ -417,10 +417,7 @@ public partial class HazardReporting : ComponentBase, IDisposable
 
     private HazardMappingBoundsSettings LoadHazardMappingBounds()
     {
-        var settings = new HazardMappingBoundsSettings
-        {
-            ForceBoundsCheck = _configuration.GetValue<bool>("HazardMappingBounds:ForceBoundsCheck")
-        };
+        var settings = new HazardMappingBoundsSettings();
 
         var pointsSection = _configuration.GetSection("HazardMappingBounds:FencePoints");
         foreach (var point in pointsSection.GetChildren())
@@ -443,7 +440,6 @@ public partial class HazardReporting : ComponentBase, IDisposable
 
     private sealed class HazardMappingBoundsSettings
     {
-        public bool ForceBoundsCheck { get; set; }
         public List<HazardMappingPoint> FencePoints { get; set; } = new();
     }
 

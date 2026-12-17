@@ -10,7 +10,6 @@ const PDX_SMS_FALLBACK_ZOOM = 16;
 const STANDARD_MAX_ZOOM = 20;
 const DEFAULT_INITIAL_ZOOM = 14;
 const DEFAULT_BOUNDS_CONFIG = {
-    forceBoundsCheck: false,
     fencePoints: []
 };
 
@@ -39,7 +38,6 @@ function normalizeBoundsConfig(boundsConfig) {
         return { ...DEFAULT_BOUNDS_CONFIG };
     }
 
-    const forceBoundsCheck = Boolean(boundsConfig.forceBoundsCheck);
     const inputFencePoints = Array.isArray(boundsConfig.fencePoints) ? boundsConfig.fencePoints : [];
     const fencePoints = inputFencePoints
         .map(point => {
@@ -62,7 +60,6 @@ function normalizeBoundsConfig(boundsConfig) {
         .filter(point => point !== null);
 
     return {
-        forceBoundsCheck,
         fencePoints
     };
 }

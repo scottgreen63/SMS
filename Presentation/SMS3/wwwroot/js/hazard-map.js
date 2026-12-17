@@ -16,7 +16,6 @@ const PDX_SMS_NATIVE_ZOOM = 20;
 const STANDARD_MAX_ZOOM = 19;
 
 const DEFAULT_BOUNDS_CONFIG = {
-    forceBoundsCheck: false,
     fencePoints: []
 };
 
@@ -181,12 +180,6 @@ function onMapClick(e) {
     
     console.log('Map clicked at:', lat, lng);
     
-    // Check if coordinates are within airport bounds
-    if (!isWithinBounds(lat, lng)) {
-        alert('Selected location is out of bounds. Please select a location within the PDX airport area.');
-        return;
-    }
-
     // Description is intentionally blank and required for user entry
     setMapLocation(lat, lng, '');
 }
@@ -267,28 +260,11 @@ function setMapLocation(lat, lng, description) {
     console.log('Location set:', lat, lng, effectiveDescription);
 }
 
-/**
- * Check if coordinates are within PDX airport bounds
- */
-function isWithinBounds(lat, lng) {
-    if (!mapBoundsConfig.forceBoundsCheck) {
-        return true;
-    }
-
-    if (!Array.isArray(mapBoundsConfig.fencePoints) || mapBoundsConfig.fencePoints.length < 3) {
-        console.warn('ForceBoundsCheck is enabled but HazardMappingBounds.FencePoints is missing or invalid.');
-        return false;
-    }
-
-    return isPointInPolygon(lat, lng, mapBoundsConfig.fencePoints);
-}
-
 function normalizeBoundsConfig(boundsConfig) {
     if (!boundsConfig || typeof boundsConfig !== 'object') {
         return { ...DEFAULT_BOUNDS_CONFIG };
     }
 
-    const forceBoundsCheck = Boolean(boundsConfig.forceBoundsCheck);
     const inputFencePoints = Array.isArray(boundsConfig.fencePoints) ? boundsConfig.fencePoints : [];
     const fencePoints = inputFencePoints
         .map(point => {
@@ -311,31 +287,8 @@ function normalizeBoundsConfig(boundsConfig) {
         .filter(point => point !== null);
 
     return {
-        forceBoundsCheck,
         fencePoints
     };
-}
-
-function isPointInPolygon(lat, lng, polygonPoints) {
-    let isInside = false;
-    const x = lng;
-    const y = lat;
-
-    for (let i = 0, j = polygonPoints.length - 1; i < polygonPoints.length; j = i++) {
-        const xi = polygonPoints[i].longitude;
-        const yi = polygonPoints[i].latitude;
-        const xj = polygonPoints[j].longitude;
-        const yj = polygonPoints[j].latitude;
-
-        const intersects = ((yi > y) !== (yj > y)) &&
-            (x < ((xj - xi) * (y - yi)) / ((yj - yi) || Number.EPSILON) + xi);
-
-        if (intersects) {
-            isInside = !isInside;
-        }
-    }
-
-    return isInside;
 }
 
 /**
@@ -365,27 +318,18 @@ export function getCurrentLocation() {
             const lat = position.coords.latitude;
             const lng = position.coords.longitude;
             
-            // Check if current location is within bounds
-            if (isWithinBounds(lat, lng)) {
-                // Set map view and location
-                if (map) {
-                    map.setView([lat, lng], 17);
-                }
-                
-                reverseGeocode(lat, lng)
-                    .then(description => {
-                        setMapLocation(lat, lng, `Current location: ${description}`);
-                    })
-                    .catch(() => {
-                        setMapLocation(lat, lng, `Current location: ${lat.toFixed(6)}, ${lng.toFixed(6)}`);
-                    });
-            } else {
-                // If current location is outside airport, just center the map on it
-                if (map) {
-                    map.setView([lat, lng], 15);
-                }
-                alert('Your current location is outside the PDX airport area. Please manually select a location within the airport.');
+            // Set map view and location without restricting the selected coordinates to the fence.
+            if (map) {
+                map.setView([lat, lng], 17);
             }
+
+            reverseGeocode(lat, lng)
+                .then(description => {
+                    setMapLocation(lat, lng, `Current location: ${description}`);
+                })
+                .catch(() => {
+                    setMapLocation(lat, lng, `Current location: ${lat.toFixed(6)}, ${lng.toFixed(6)}`);
+                });
         },
         (error) => {
             console.error('Geolocation error:', error);
@@ -414,7 +358,7 @@ export function clearSelection() {
  * Set map location from coordinates (for existing locations)
  */
 export function setLocationFromCoordinates(lat, lng, description) {
-    if (map && isWithinBounds(lat, lng)) {
+    if (map) {
         map.setView([lat, lng], 16);
         setMapLocation(lat, lng, description || 'Existing location');
     }
