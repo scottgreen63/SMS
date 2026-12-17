@@ -132,7 +132,7 @@ public partial class SessionMonitor
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error handling session expiry");
-            _navigation.NavigateTo("/pdx", forceLoad: true);
+            _navigation.NavigateTo("/auth/logout", forceLoad: true);
         }
     }
 
@@ -351,7 +351,7 @@ public partial class SessionMonitor
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error during force logout");
-            _navigation.NavigateTo("/pdx", forceLoad: true);
+            _navigation.NavigateTo("/auth/logout", forceLoad: true);
         }
     }
 
@@ -365,7 +365,7 @@ public partial class SessionMonitor
                 return;
             }
 
-            _navigation.NavigateTo("/pdx", forceLoad: true);
+            _navigation.NavigateTo("/auth/logout", forceLoad: true);
         });
     }
 

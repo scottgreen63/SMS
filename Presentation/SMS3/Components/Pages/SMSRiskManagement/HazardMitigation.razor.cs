@@ -23,6 +23,7 @@ public partial class HazardMitigation : ComponentBase, IDisposable
     [Inject] private ILogger<HazardMitigation> _logger { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
+    [Inject] private IReportGraphLockService _reportGraphLockService { get; set; } = default!;
 
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
 
@@ -37,6 +38,7 @@ public partial class HazardMitigation : ComponentBase, IDisposable
     private bool IsSaving { get; set; } = false;
     private bool _isEditMode => !string.IsNullOrWhiteSpace(MitigationCode);
     private bool _showHazardDescriptionModal = false;
+    private int _selectedTabIndex;
     private string _selectedHazardDescription = string.Empty;
     private string _selectedHazardCode = string.Empty;
 
@@ -81,7 +83,7 @@ public partial class HazardMitigation : ComponentBase, IDisposable
 
     public void Dispose()
     {
-        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
+        _reportGraphLockService.StopHeartbeat(BuildCurrentSessionKey());
         _ = InvokeAsync(() => ReleaseOwnedReportLockIfAnyAsync("NavigationAway"));
     }
     #endregion
@@ -184,6 +186,10 @@ public partial class HazardMitigation : ComponentBase, IDisposable
             if (hazardResult.IsSuccess)
             {
                 RelatedHazard = hazardResult.Value;
+                if (string.IsNullOrWhiteSpace(CurrentMitigation.ReportCode))
+                {
+                    CurrentMitigation.ReportCode = RelatedHazard?.ReportCode;
+                }
             }
         }
         catch (Exception ex)
@@ -417,26 +423,13 @@ public partial class HazardMitigation : ComponentBase, IDisposable
             return;
         }
 
-        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+        await _reportGraphLockService.ReleaseAsync(
+            reportCode,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishReportLockAsync,
+            nameof(HazardMitigation),
+            nameof(Mitigation),
             action);
-    }
-
-    private async Task PublishReportLockAsync(string lockKey, bool isLocked, string action)
-    {
-        await _liveUpdatesPublisher.PublishToApplicationUsersAsync(new LiveUpdateEnvelope
-        {
-            EventName = isLocked ? LiveUpdateEventNames.RecordEditLocked : LiveUpdateEventNames.RecordEditReleased,
-            SourceModule = nameof(HazardMitigation),
-            OccurredOn = DateTime.Now,
-            ActorUserCode = _currentUserService?.UserCode,
-            Message = LiveUpdateRecordLockMessage.Build(lockKey, action, _currentUserService?.UserCode),
-            EntityType = nameof(Mitigation),
-            EntityCode = lockKey
-        });
     }
 
     

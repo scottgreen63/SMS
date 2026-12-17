@@ -20,7 +20,15 @@ public interface IRecordLockLeaseCoordinator
 
     IReadOnlyCollection<string> GetOwnedLockKeys();
 
+    bool TryGetOwnerToken(string lockKey, out string? ownerToken);
+
     Task ReleaseOwnedLocksAsync(
+        string? userCode,
+        Func<string, bool, string, Task> publishAsync,
+        string action);
+
+    Task ReleaseOwnedLocksByPrefixAsync(
+        string lockKeyPrefix,
         string? userCode,
         Func<string, bool, string, Task> publishAsync,
         string action);
@@ -88,6 +96,15 @@ public sealed class RecordLockLeaseCoordinator : IRecordLockLeaseCoordinator
             .ToArray();
     }
 
+    public bool TryGetOwnerToken(string lockKey, out string? ownerToken)
+    {
+        ownerToken = _ownedLockByOwnerToken
+            .FirstOrDefault(x => string.Equals(x.Value, lockKey, StringComparison.OrdinalIgnoreCase))
+            .Key;
+
+        return !string.IsNullOrWhiteSpace(ownerToken);
+    }
+
     public async Task ReleaseOwnedLocksAsync(
         string? userCode,
         Func<string, bool, string, Task> publishAsync,
@@ -118,6 +135,37 @@ public sealed class RecordLockLeaseCoordinator : IRecordLockLeaseCoordinator
         }
     }
 
+    public async Task ReleaseOwnedLocksByPrefixAsync(
+        string lockKeyPrefix,
+        string? userCode,
+        Func<string, bool, string, Task> publishAsync,
+        string action)
+    {
+        if (string.IsNullOrWhiteSpace(lockKeyPrefix))
+        {
+            return;
+        }
+
+        var ownershipSnapshot = _ownedLockByOwnerToken
+            .Where(x => x.Value.StartsWith(lockKeyPrefix, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        foreach (var ownerToken in ownershipSnapshot.Select(x => x.Key).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            StopHeartbeat(ownerToken);
+            _ownedLockByOwnerToken.TryRemove(ownerToken, out _);
+        }
+
+        foreach (var lockKey in ownershipSnapshot
+            .Select(x => x.Value)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            RecordLockStateStore.SetReleased(lockKey);
+            await publishAsync(lockKey, false, action);
+        }
+    }
+
     public async Task ForceReleaseLockAsync(
         string lockKey,
         Func<string, bool, string, Task> publishAsync,
@@ -136,6 +184,7 @@ public sealed class RecordLockLeaseCoordinator : IRecordLockLeaseCoordinator
         foreach (var ownerToken in ownerTokens)
         {
             StopHeartbeat(ownerToken);
+            _ownedLockByOwnerToken.TryRemove(ownerToken, out _);
         }
 
         RecordLockStateStore.SetReleased(lockKey);
@@ -148,8 +197,6 @@ public sealed class RecordLockLeaseCoordinator : IRecordLockLeaseCoordinator
         {
             return;
         }
-
-        _ownedLockByOwnerToken.TryRemove(ownerToken, out _);
 
         if (!_leases.TryRemove(ownerToken, out var lease))
         {

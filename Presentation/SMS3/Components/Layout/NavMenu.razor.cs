@@ -374,7 +374,7 @@ public partial class NavMenu
             _logger.LogError(ex, "Error handling session timer expiry");
             
             // Force navigation to login as fallback
-            _navigation.NavigateTo("/pdx", forceLoad: true);
+            _navigation.NavigateTo("/auth/logout", forceLoad: true);
         }
     }
 
@@ -853,9 +853,11 @@ public partial class NavMenu
 
     // Fundamentally stable gate: on protected routes, render nav when either full session auth
     // is ready OR the cookie principal is already authenticated for this request/circuit.
-    private bool ShouldRenderAuthenticatedNav => _isFullyAuthenticated
+    private bool ShouldRenderAuthenticatedNav => !IsOnRestrictedPage
+        && !_isLogoutInitiated
+        && (_isFullyAuthenticated
         || _hasAuthenticatedCircuitPrincipal
-        || HasAuthenticatedServerPrincipal();
+        || HasAuthenticatedServerPrincipal());
 
     
     private string CreateHazardReportMenuValue

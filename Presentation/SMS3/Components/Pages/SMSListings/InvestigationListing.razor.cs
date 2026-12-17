@@ -39,6 +39,7 @@ public partial class InvestigationListing : ComponentBase, IEventReceiver, IDisp
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
+    [Inject] private IReportGraphLockService _reportGraphLockService { get; set; } = default!;
     #endregion
 
     #region Properties
@@ -77,9 +78,9 @@ public partial class InvestigationListing : ComponentBase, IEventReceiver, IDisp
     public void Dispose()
     {
         EventBusDispatcher.Unregister(this);
-        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
         if (!_holdRecordLockAcrossNavigation)
         {
+            _reportGraphLockService.StopHeartbeat(BuildCurrentSessionKey());
             _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
         }
     }
@@ -159,11 +160,12 @@ public partial class InvestigationListing : ComponentBase, IEventReceiver, IDisp
         _activeRecordLockKey = lockKey;
         _activeReportCode = reportCode;
         _lockedRecordKeys.Add(lockKey);
-        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+        await _reportGraphLockService.TryAcquireAsync(
+            reportCode,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishRecordLockAsync,
+            nameof(InvestigationListing),
+            nameof(Investigation),
             action);
         return true;
     }
@@ -185,11 +187,12 @@ public partial class InvestigationListing : ComponentBase, IEventReceiver, IDisp
         _activeReportCode = string.Empty;
         _holdRecordLockAcrossNavigation = false;
         _lockedRecordKeys.Remove(lockKey);
-        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+        await _reportGraphLockService.ReleaseAsync(
+            LiveUpdateRecordLock.TryGetReportCode(lockKey, out var reportCode) ? reportCode : _activeReportCode,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishRecordLockAsync,
+            nameof(InvestigationListing),
+            nameof(Investigation),
             action);
     }
 

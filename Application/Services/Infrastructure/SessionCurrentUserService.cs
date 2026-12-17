@@ -94,7 +94,14 @@ public class SessionCurrentUserService : ICurrentUserService
             && removedSnapshot.TryGetValue("SMS_UserCode", out var userCode)
             && !string.IsNullOrWhiteSpace(userCode))
         {
-            _userAuthSnapshots.TryRemove(userCode, out _);
+            var hasAnotherSessionForUser = _sessionAuthSnapshots.Values.Any(snapshot =>
+                snapshot.TryGetValue("SMS_UserCode", out var snapshotUserCode)
+                && string.Equals(snapshotUserCode, userCode, StringComparison.OrdinalIgnoreCase));
+
+            if (!hasAnotherSessionForUser)
+            {
+                _userAuthSnapshots.TryRemove(userCode, out _);
+            }
         }
     }
 
@@ -395,18 +402,20 @@ public class SessionCurrentUserService : ICurrentUserService
     {
         var context = _httpContextAccessor.HttpContext;
         var userId = GetCurrentUserId();
+        var session = TryGetSession(context);
+        var sessionId = session?.Id;
         
         try
         {
             _logger.LogApplicationInformation("Clearing session authentication for user: {UserId}", userId);
 
             // Clear session data if available
-            var session = TryGetSession(context);
             if (session != null)
             {
                 try
                 {
                     session.Clear();
+                    RemoveSessionSnapshot(sessionId);
                     _logger.LogApplicationInformation("Session data cleared for user: {UserId}", userId);
                 }
                 catch (Exception ex)
@@ -429,6 +438,16 @@ public class SessionCurrentUserService : ICurrentUserService
                 }
                 _logger.LogApplicationInformation("Context items cleared for user: {UserId}", userId);
             }
+
+            _sessionSnapshot.Clear();
+            _lastReadSourceByKey.Clear();
+            lock (_permissionsCacheLock)
+            {
+                _cachedPermissionsRaw = null;
+                _cachedPermissionsRoleCode = null;
+                _cachedPermissions = null;
+            }
+            _lastLoggedPending2FaState = null;
 
             await Task.CompletedTask;
         }

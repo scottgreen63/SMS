@@ -38,6 +38,9 @@ public partial class EvidenceFilesManager : ComponentBase
     [Parameter] public string HazardCode { get; set; } = default!;
     [Parameter] public string InvestigationCode { get; set; } = default!;
     [Parameter] public string? ReportCode { get; set; }
+    [Parameter] public string? FileCategory { get; set; }
+    [Parameter] public string SectionTitle { get; set; } = "Evidence Files";
+    [Parameter] public string UploadButtonText { get; set; } = "Upload Evidence";
     #endregion
 
     #region State Properties
@@ -102,7 +105,7 @@ public partial class EvidenceFilesManager : ComponentBase
 
             // Load ALL files for this hazard, not just those with HazardCategory = "Evidence"
             // This will include both files uploaded during initial reporting and investigation
-            var query = new GetHazardFilesByHazardCodeQuery(HazardCode, false, null); // null removes category filter
+            var query = new GetHazardFilesByHazardCodeQuery(HazardCode, false, FileCategory);
             var result = await Mediator.SendAsync(query, CancellationToken.None);
 
             if (result.IsSuccess && result.Value is not null)
@@ -163,7 +166,8 @@ public partial class EvidenceFilesManager : ComponentBase
         {
             { "HazardCode", HazardCode },
             { "InvestigationCode", InvestigationCode },
-            { "ReportCode", ReportCode }
+            { "ReportCode", ReportCode },
+            { "FileCategory", FileCategory ?? "Evidence" }
         };
 
         var result = await DialogService.OpenAsync<UploadFileDialog>(

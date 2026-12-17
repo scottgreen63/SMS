@@ -63,6 +63,45 @@ public partial class UploadFileSection
 
         return "0 Bytes";
     }
+
+    private async Task HandleInputFileChangeAsync(UploadChangeEventArgs args)
+    {
+        if (OnInputFileChange.HasDelegate)
+        {
+            await OnInputFileChange.InvokeAsync(args);
+        }
+
+        if (OnFilesChanged.HasDelegate)
+        {
+            await OnFilesChanged.InvokeAsync();
+        }
+    }
+
+    private async Task HandleRemoveFileAsync(int fileIndex)
+    {
+        if (OnRemoveFile.HasDelegate)
+        {
+            await OnRemoveFile.InvokeAsync(fileIndex);
+        }
+
+        if (OnFilesChanged.HasDelegate)
+        {
+            await OnFilesChanged.InvokeAsync();
+        }
+    }
+
+    private async Task HandleClearAllFilesAsync()
+    {
+        if (OnClearAllFiles.HasDelegate)
+        {
+            await OnClearAllFiles.InvokeAsync();
+        }
+
+        if (OnFilesChanged.HasDelegate)
+        {
+            await OnFilesChanged.InvokeAsync();
+        }
+    }
 }
 
 

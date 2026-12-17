@@ -27,6 +27,7 @@ public partial class Investigations : ComponentBase, IDisposable
     [Inject] private IEmailNotificationExecutionModeResolver _emailNotificationExecutionModeResolver { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
+    [Inject] private IReportGraphLockService _reportGraphLockService { get; set; } = default!;
     [Inject] private IConfiguration _configuration { get; set; } = default!;
 
     [Inject] private ILogger<Investigations> _logger { get; set; } = default!;
@@ -51,7 +52,6 @@ public partial class Investigations : ComponentBase, IDisposable
     private bool _showReturnToValidationModal = false;
     private string _returnToValidationMessage = string.Empty;
     private InvestigationEditableState? _originalInvestigationState;
-    private string _activeInvestigationLockKey = string.Empty;
     private string _activeReportGraphLockKey = string.Empty;
     private string _lockOwnerToken = string.Empty;
     private bool _isNavigatingAway;
@@ -109,16 +109,11 @@ public partial class Investigations : ComponentBase, IDisposable
 
     public void Dispose()
     {
-        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
-        if (!string.IsNullOrWhiteSpace(_activeInvestigationLockKey))
+        _reportGraphLockService.StopHeartbeat(BuildCurrentSessionKey());
+        if (!string.IsNullOrWhiteSpace(_activeReportGraphLockKey))
         {
             _ = InvokeAsync(() => ReleaseActiveInvestigationLockAsync("NavigationAway"));
         }
-    }
-
-    private static string BuildInvestigationLockKey(string investigationCode)
-    {
-        return $"Investigation:{investigationCode?.Trim()}";
     }
 
     private static string BuildReportGraphLockKey(string reportCode)
@@ -128,57 +123,52 @@ public partial class Investigations : ComponentBase, IDisposable
 
     private async Task<bool> TryAcquireInvestigationLockAsync(string action)
     {
-        if (string.IsNullOrWhiteSpace(InvestigationId))
+        var reportCode = InvestigationEntity?.ReportCode;
+        if (string.IsNullOrWhiteSpace(reportCode))
         {
             return false;
         }
 
-        var lockKey = BuildInvestigationLockKey(InvestigationId);
+        var lockKey = BuildReportGraphLockKey(reportCode);
         if (RecordLockStateStore.IsLockKeyLocked(lockKey))
         {
-            return false;
+            if (!_reportGraphLockService.TryGetOwnedOwnerToken(reportCode, out var ownerToken)
+                || string.IsNullOrWhiteSpace(ownerToken))
+            {
+                return false;
+            }
+
+            _lockOwnerToken = ownerToken;
+            _activeReportGraphLockKey = lockKey;
+            return true;
         }
 
-        _activeInvestigationLockKey = lockKey;
-        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+        _activeReportGraphLockKey = lockKey;
+        await _reportGraphLockService.TryAcquireAsync(
+            reportCode,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishInvestigationLockAsync,
+            nameof(Investigations),
+            nameof(Investigation),
             action);
         return true;
     }
 
     private async Task ReleaseActiveInvestigationLockAsync(string action)
     {
-        var investigationLockKey = _activeInvestigationLockKey;
-        if (string.IsNullOrWhiteSpace(investigationLockKey) && !string.IsNullOrWhiteSpace(InvestigationId))
-        {
-            investigationLockKey = BuildInvestigationLockKey(InvestigationId);
-        }
-
         var reportGraphLockKey = _activeReportGraphLockKey;
         if (string.IsNullOrWhiteSpace(reportGraphLockKey) && !string.IsNullOrWhiteSpace(InvestigationEntity?.ReportCode))
         {
             reportGraphLockKey = BuildReportGraphLockKey(InvestigationEntity.ReportCode);
         }
 
-        if (string.IsNullOrWhiteSpace(investigationLockKey) && string.IsNullOrWhiteSpace(reportGraphLockKey))
+        if (string.IsNullOrWhiteSpace(reportGraphLockKey))
         {
             return;
         }
 
-        _activeInvestigationLockKey = string.Empty;
         _activeReportGraphLockKey = string.Empty;
-
-        if (!string.IsNullOrWhiteSpace(investigationLockKey))
-        {
-            await ReleaseLockKeyAsync(investigationLockKey, action);
-        }
-
-        if (!string.IsNullOrWhiteSpace(reportGraphLockKey)
-            && !string.Equals(reportGraphLockKey, investigationLockKey, StringComparison.OrdinalIgnoreCase)
-            && ShouldReleaseReportGraphLock(reportGraphLockKey))
+        if (ShouldReleaseReportGraphLock(reportGraphLockKey))
         {
             await ReleaseLockKeyAsync(reportGraphLockKey, action);
         }
@@ -202,31 +192,22 @@ public partial class Investigations : ComponentBase, IDisposable
     {
         try
         {
-            await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+            var reportCode = LiveUpdateRecordLock.TryGetReportCode(lockKey, out var parsedReportCode)
+                ? parsedReportCode
+                : InvestigationEntity?.ReportCode;
+
+            await _reportGraphLockService.ReleaseAsync(
+                reportCode,
                 BuildCurrentSessionKey(),
-                lockKey,
                 _currentUserService?.UserCode,
-                PublishInvestigationLockAsync,
+                nameof(Investigations),
+                nameof(Investigation),
                 action);
         }
         finally
         {
             RecordLockStateStore.SetReleased(lockKey);
         }
-    }
-
-    private async Task PublishInvestigationLockAsync(string lockKey, bool isLocked, string action)
-    {
-        await _liveUpdatesPublisher.PublishToApplicationUsersAsync(new LiveUpdateEnvelope
-        {
-            EventName = isLocked ? LiveUpdateEventNames.RecordEditLocked : LiveUpdateEventNames.RecordEditReleased,
-            SourceModule = nameof(Investigations),
-            OccurredOn = DateTime.Now,
-            ActorUserCode = _currentUserService?.UserCode,
-            Message = LiveUpdateRecordLockMessage.Build(lockKey, action, _currentUserService?.UserCode),
-            EntityType = nameof(Investigation),
-            EntityCode = lockKey
-        });
     }
 
     private string BuildCurrentSessionKey()
@@ -1358,7 +1339,7 @@ public partial class Investigations : ComponentBase, IDisposable
 
         try
         {
-            if (!string.IsNullOrWhiteSpace(_activeInvestigationLockKey))
+            if (!string.IsNullOrWhiteSpace(_activeReportGraphLockKey))
             {
                 try
                 {

@@ -16,6 +16,7 @@ public partial class RiskAnalysisListing : ComponentBase, IEventReceiver, IDispo
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
+    [Inject] private IReportGraphLockService _reportGraphLockService { get; set; } = default!;
 
     private RadzenDataGrid<RiskAnalysis>? _analysisGrid;
     private IEnumerable<RiskAnalysis> _analysisResults = new List<RiskAnalysis>();
@@ -44,7 +45,7 @@ public partial class RiskAnalysisListing : ComponentBase, IEventReceiver, IDispo
     public void Dispose()
     {
         EventBusDispatcher.Unregister(this);
-        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
+        _reportGraphLockService.StopHeartbeat(BuildCurrentSessionKey());
         _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
     }
 
@@ -123,11 +124,12 @@ public partial class RiskAnalysisListing : ComponentBase, IEventReceiver, IDispo
         _activeRecordLockKey = lockKey;
         _activeReportCode = reportCode;
         _lockedRecordKeys.Add(lockKey);
-        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+        await _reportGraphLockService.TryAcquireAsync(
+            reportCode,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishRecordLockAsync,
+            nameof(RiskAnalysisListing),
+            nameof(RiskAnalysis),
             action);
         return true;
     }
@@ -148,11 +150,12 @@ public partial class RiskAnalysisListing : ComponentBase, IEventReceiver, IDispo
         _activeRecordLockKey = string.Empty;
         _activeReportCode = string.Empty;
         _lockedRecordKeys.Remove(lockKey);
-        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+        await _reportGraphLockService.ReleaseAsync(
+            LiveUpdateRecordLock.TryGetReportCode(lockKey, out var reportCode) ? reportCode : _activeReportCode,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishRecordLockAsync,
+            nameof(RiskAnalysisListing),
+            nameof(RiskAnalysis),
             action);
     }
 

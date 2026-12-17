@@ -1155,6 +1155,11 @@ public partial class HazardReporting : ComponentBase, IDisposable
         StateHasChanged();
     }
 
+    private void OnFilesChanged()
+    {
+        StateHasChanged();
+    }
+
     private bool ShouldUseStoredExternalPath(AttachedFile file)
     {
         if (string.IsNullOrWhiteSpace(file.FilePath))

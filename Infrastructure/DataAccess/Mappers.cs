@@ -845,6 +845,7 @@ public static partial class Mappers
         mitigation.HazardCode = reader.GetValue<string>(FieldNames.fMitigationHazardCode);
         mitigation.Name = reader.GetValue<string>(FieldNames.fMitigationName);
         mitigation.Description = reader.GetValue<string>(FieldNames.fMitigationDescription);
+        mitigation.Notes = reader.GetValue<string>(FieldNames.fMitigationNotes);
         mitigation.Type = reader.GetValue<string>(FieldNames.fMitigationType);
         mitigation.Status = MitigationStatus.FromValue(reader.GetValue<string>(FieldNames.fMitigationStatus));
         mitigation.RiskAssessmentCode = reader.GetValue<string>(FieldNames.fMitigationRiskAssessmentCode);

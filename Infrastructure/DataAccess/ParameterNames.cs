@@ -1529,7 +1529,7 @@ public static class ParameterNames
     public static string pmMitigationValidatedBy => _pmMitigationValidatedBy.Value;
 
     // Additional Fields
-    private static readonly Lazy<string> _pmMitigationNotes = new Lazy<string>(() => "@pMitigationNotes");
+    private static readonly Lazy<string> _pmMitigationNotes = new Lazy<string>(() => "@pNotes");
     public static string pmMitigationNotes => _pmMitigationNotes.Value;
 
     private static readonly Lazy<string> _pmMitigationLessonsLearned = new Lazy<string>(() => "@pMitigationLessonsLearned");

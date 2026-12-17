@@ -43,6 +43,9 @@ public sealed class Mitigation : BaseAuditableEntity
     /// <summary>Detailed description of the mitigation strategy</summary>
     public string? Description { get; set; }
 
+    /// <summary>Closing notes and completion context for the mitigation</summary>
+    public string? Notes { get; set; }
+
     #endregion
 
     #region Classification Properties

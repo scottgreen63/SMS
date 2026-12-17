@@ -44,6 +44,7 @@ public partial class HazardFileListing : ComponentBase, IEventReceiver, IDisposa
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
+    [Inject] private IReportGraphLockService _reportGraphLockService { get; set; } = default!;
     [Inject] private IConfiguration _configuration { get; set; } = default!;
     #endregion
 
@@ -113,7 +114,7 @@ public partial class HazardFileListing : ComponentBase, IEventReceiver, IDisposa
     public void Dispose()
     {
         EventBusDispatcher.Unregister(this);
-        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
+        _reportGraphLockService.StopHeartbeat(BuildCurrentSessionKey());
         _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
     }
 
@@ -192,11 +193,12 @@ public partial class HazardFileListing : ComponentBase, IEventReceiver, IDisposa
         _activeRecordLockKey = lockKey;
         _activeReportCode = reportCode;
         _lockedRecordKeys.Add(lockKey);
-        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+        await _reportGraphLockService.TryAcquireAsync(
+            reportCode,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishRecordLockAsync,
+            nameof(HazardFileListing),
+            nameof(HazardFile),
             action);
         return true;
     }
@@ -217,11 +219,12 @@ public partial class HazardFileListing : ComponentBase, IEventReceiver, IDisposa
         _activeRecordLockKey = string.Empty;
         _activeReportCode = string.Empty;
         _lockedRecordKeys.Remove(lockKey);
-        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+        await _reportGraphLockService.ReleaseAsync(
+            LiveUpdateRecordLock.TryGetReportCode(lockKey, out var reportCode) ? reportCode : _activeReportCode,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishRecordLockAsync,
+            nameof(HazardFileListing),
+            nameof(HazardFile),
             action);
     }
 

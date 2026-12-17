@@ -3,6 +3,45 @@
    Used by NavMenu component
    ============================================================================= */
 
+/* Shared supporting-document upload button */
+.hazard-upload .rz-fileupload-choose {
+    min-height: 42px !important;
+    padding: 0.5rem 1rem !important;
+    font-size: 0.875rem !important;
+    font-weight: 500 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 0.4rem !important;
+    text-align: center !important;
+    background-color: var(--rz-primary) !important;
+    border-color: var(--rz-primary) !important;
+    color: #fff !important;
+}
+
+.hazard-upload .rz-fileupload-choose:hover,
+.hazard-upload .rz-fileupload-choose:focus {
+    background-color: var(--rz-primary-dark) !important;
+    border-color: var(--rz-primary-dark) !important;
+}
+
+.sms-modal-evidence .hazard-upload .rz-fileupload-choose {
+    background-color: var(--rz-primary) !important;
+    border-color: var(--rz-primary) !important;
+    color: #fff !important;
+}
+
+.sms-modal-evidence .hazard-upload .rz-fileupload-choose:hover,
+.sms-modal-evidence .hazard-upload .rz-fileupload-choose:focus {
+    background-color: var(--rz-primary-dark) !important;
+    border-color: var(--rz-primary-dark) !important;
+}
+
+.hazard-upload .rz-fileupload-content,
+.hazard-upload .rz-fileupload-files {
+    display: none !important;
+}
+
 /* SMS Navigation Base */
 .sms-nav {
     background-color: #212e61 !important;

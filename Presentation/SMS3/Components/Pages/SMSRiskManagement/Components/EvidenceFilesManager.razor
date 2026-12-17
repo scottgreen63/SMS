@@ -15,13 +15,13 @@
     <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Style="margin-bottom: 1rem;">
         <RadzenText TextStyle="TextStyle.H6">
             <RadzenIcon Icon="folder" Style="margin-right: 0.5rem;" />
-            Evidence Files (@EvidenceFiles.Count)
+            @SectionTitle (@EvidenceFiles.Count)
         </RadzenText>
-        <RadzenButton Text="Upload Evidence" 
+        <RadzenButton Text="@UploadButtonText" 
                     Icon="upload" 
                     ButtonStyle="ButtonStyle.Primary"
                     Click="@ShowUploadDialog" 
-                    Size="ButtonSize.Small" />
+                    Size="ButtonSize.Medium" />
     </RadzenStack>
 
     @if (IsLoading)
@@ -37,8 +37,8 @@
                     <div style="margin-top: 1rem;">
                         @if (!EvidenceFiles.Any())
                         {
-                            <RadzenAlert AlertStyle="AlertStyle.Info" Icon="info" Title="No Evidence Files">
-                                No evidence files have been uploaded for this investigation yet. Click "Upload Evidence" to add files.
+                                 <RadzenAlert AlertStyle="AlertStyle.Info" Icon="info" Title="@($"No {SectionTitle}")">
+                                No @SectionTitle.ToLowerInvariant() have been uploaded yet. Click "@UploadButtonText" to add files.
                             </RadzenAlert>
                         }
                         else

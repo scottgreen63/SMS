@@ -1,0 +1,52 @@
+@using Radzen
+@using Radzen.Blazor
+@namespace SMS3.Components.Shared.Components
+
+<RadzenCard Variant="Variant.Outlined" Class="sms-guidance-panel" Style="height: fit-content; position: sticky; top: 1rem;">
+    <RadzenStack Gap="1rem" Class="rz-p-3">
+        <RadzenRow AlignItems="AlignItems.Center">
+            <RadzenColumn Size="8">
+                <RadzenText TextStyle="TextStyle.H6" Style="color: var(--rz-warning); margin: 0;">
+                    <RadzenIcon Icon="help_outline" Style="margin-right: 0.5rem;" />
+                    Mitigation Guidance
+                </RadzenText>
+            </RadzenColumn>
+            <RadzenColumn Size="4">
+                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End">
+                    <RadzenButton Icon="@(isExpanded ? "expand_less" : "expand_more")"
+                                  ButtonStyle="ButtonStyle.Light"
+                                  Size="ButtonSize.Small"
+                                  Click="@(() => isExpanded = !isExpanded)"
+                                  title="@(isExpanded ? "Collapse" : "Expand")" />
+                </RadzenStack>
+            </RadzenColumn>
+        </RadzenRow>
+
+        @if (isExpanded)
+        {
+            <RadzenStack Gap="1rem">
+                <div>
+                    <RadzenText TextStyle="TextStyle.Subtitle2" Style="margin-bottom: 0.5rem;">Mitigation Strategies:</RadzenText>
+                    <ul style="margin: 0; padding-left: 1.2rem; font-size: 0.875rem;">
+                        <li>Engineering controls</li>
+                        <li>Administrative controls</li>
+                        <li>Training and competency</li>
+                        <li>Emergency procedures</li>
+                        <li>Monitoring systems</li>
+                    </ul>
+                </div>
+
+                <RadzenCard Variant="Variant.Text" Style="background-color: var(--rz-base-50);">
+                    <RadzenText TextStyle="TextStyle.Subtitle2" Text="Hierarchy of Controls (Most to Least Effective):" Style="margin-bottom: 0.5rem;" />
+                    <ol style="margin: 0; padding-left: 1rem; font-size: 0.75rem;">
+                        <li><strong>Eliminate:</strong> Remove the hazard</li>
+                        <li><strong>Substitute:</strong> Replace with safer option</li>
+                        <li><strong>Engineering:</strong> Physical safeguards</li>
+                        <li><strong>Administrative:</strong> Procedures, training</li>
+                        <li><strong>PPE:</strong> Personal protective equipment</li>
+                    </ol>
+                </RadzenCard>
+            </RadzenStack>
+        }
+    </RadzenStack>
+</RadzenCard>

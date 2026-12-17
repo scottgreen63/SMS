@@ -12,8 +12,11 @@ public static class LiveUpdateEventNames
 
 public static class LiveUpdateRecordLock
 {
-    private const string Prefix = "Record:";
+    private const string Prefix = "ReportGraph:";
 
+    /// <summary>
+    /// Builds the exclusive lock key for the complete report graph.
+    /// </summary>
     public static string BuildKey(string reportCode)
     {
         return $"{Prefix}{reportCode?.Trim()}";

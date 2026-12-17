@@ -46,49 +46,71 @@
 }
 else
 {
-    <!-- 8x4 Layout with Form and Guidance Panel -->
+    <!-- Main Content -->
     <RadzenRow Gap="1rem">
-        <!-- Form Column (8/12) -->
+        <!-- Form Column -->
         <RadzenColumn Size="8">
             <RadzenCard>
                 <RadzenStack Gap="1rem" Class="rz-p-3">
-                    <RadzenTemplateForm Data="@CurrentMitigation" Submit="@HandleFormSubmit" TItem="SMS_Domain.Entities.Mitigation">
-                        
-                        <!-- Basic Information Section -->
-                        <MitigationEditorFields Model="@CurrentMitigation"
-                                                DisableInputs="@IsSaving"
-                                                EnableStatusEdit="@_isEditMode"
-                                                ControlTypeOptions="@ControlTypes"
-                                                StatusOptions="@StatusOptions"
-                                                        DepartmentOptions="@Organizations" />
+                    <RadzenTabs @bind-SelectedIndex="_selectedTabIndex" RenderMode="TabRenderMode.Client">
+                        <Tabs>
+                            <RadzenTabsItem Text="Mitigation Details" Icon="edit_note" Style="font-size:larger;font-weight:500;">
+                                <RadzenTemplateForm Data="@CurrentMitigation" Submit="@HandleFormSubmit" TItem="SMS_Domain.Entities.Mitigation">
+                                    <RadzenStack Gap="1rem" Class="rz-p-2">
+                                        <MitigationEditorFields Model="@CurrentMitigation"
+                                                                DisableInputs="@IsSaving"
+                                                                EnableStatusEdit="@_isEditMode"
+                                                                ControlTypeOptions="@ControlTypes"
+                                                                StatusOptions="@StatusOptions"
+                                                                DepartmentOptions="@Organizations" />
 
-                        <!-- Action Buttons -->
-                                               
-                               <RadzenStack Orientation="Orientation.Horizontal"
-                                            JustifyContent="JustifyContent.End"
-                                            Gap="0.5rem"
-                                            Style="width: 100%;">
-                                <RadzenButton Text="Cancel" Icon="cancel" ButtonStyle="ButtonStyle.Base"
-                                              Click="@CancelAndReturn" />
-                                <RadzenButton Text="@GetSaveButtonText()" 
-                                            Icon="@GetSaveButtonIcon()" 
-                                            ButtonStyle="ButtonStyle.Primary"
-                                            Click="@SaveMitigation" Disabled="@IsSaving" />
-                                
-                                @if (IsSaving)
-                                {
-                                    <RadzenProgressBarCircular ShowValue="false" Size="ProgressBarCircularSize.Small" />
-                                }
-                            </RadzenStack>
-                       
+                                    </RadzenStack>
+                                </RadzenTemplateForm>
+                            </RadzenTabsItem>
 
-                    </RadzenTemplateForm>
+                            <RadzenTabsItem Text="Closing Notes" Icon="note_add">
+                                <RadzenStack Gap="1rem" Class="rz-p-2">
+                                    <RadzenFormField Text="Closing Notes" Variant="Variant.Outlined" AllowFloatingLabel="false" Style="width: 100%;">
+                                        <RadzenTextArea @bind-Value="CurrentMitigation.Notes"
+                                                        Rows="8"
+                                                        Placeholder="Enter closing notes for this mitigation..."
+                                                        Disabled="@IsSaving"
+                                                        Style="width: 100%;" />
+                                    </RadzenFormField>
+
+                                    <EvidenceFilesManager HazardCode="@CurrentMitigation.HazardCode"
+                                                          InvestigationCode=""
+                                                          ReportCode="@(CurrentMitigation.ReportCode ?? RelatedHazard?.ReportCode)"
+                                                          FileCategory="Mitigation Support"
+                                                          SectionTitle="Supporting Files"
+                                                          UploadButtonText="Upload Supporting Files" />
+                                </RadzenStack>
+                            </RadzenTabsItem>
+                        </Tabs>
+                    </RadzenTabs>
+
+                    <RadzenStack Orientation="Orientation.Horizontal"
+                                 JustifyContent="JustifyContent.End"
+                                 Gap="0.5rem"
+                                 Style="width: 100%;">
+                        <RadzenButton Text="Cancel" Icon="cancel" ButtonStyle="ButtonStyle.Base"
+                                      Click="@CancelAndReturn" />
+                        <RadzenButton Text="@GetSaveButtonText()"
+                                      Icon="@GetSaveButtonIcon()"
+                                      ButtonStyle="ButtonStyle.Primary"
+                                      Click="@SaveMitigation" Disabled="@IsSaving" />
+
+                        @if (IsSaving)
+                        {
+                            <RadzenProgressBarCircular ShowValue="false" Size="ProgressBarCircularSize.Small" />
+                        }
+                    </RadzenStack>
                 </RadzenStack>
             </RadzenCard>
         </RadzenColumn>
 
-        <!-- Guidance Panel Column (4/12) -->
-        <RadzenColumn Size="4" class="d-flex justify-content-end">
+        <!-- Guidance Panel -->
+        <RadzenColumn Size="4">
             <MitigationGuidance />
         </RadzenColumn>
     </RadzenRow>

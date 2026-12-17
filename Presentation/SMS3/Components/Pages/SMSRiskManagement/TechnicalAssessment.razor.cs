@@ -40,6 +40,7 @@ public partial class TechnicalAssessment : ComponentBase, IDisposable
     [Inject] private IConfiguration _configuration { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
+    [Inject] private IReportGraphLockService _reportGraphLockService { get; set; } = default!;
     
 
 
@@ -74,6 +75,7 @@ public partial class TechnicalAssessment : ComponentBase, IDisposable
     }
     private bool _isAssessmentModeResolved => TechRiskAssessment is not null || SourceReport is not null;
     private string _activeReportLockKey = string.Empty;
+    private string? _lockOwnerToken;
 
     #endregion
 
@@ -252,7 +254,7 @@ public partial class TechnicalAssessment : ComponentBase, IDisposable
 
     public void Dispose()
     {
-        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
+        _reportGraphLockService.StopHeartbeat(BuildCurrentSessionKey());
         _ = InvokeAsync(() => ReleaseActiveReportLockAsync("NavigationAway"));
     }
 
@@ -302,12 +304,27 @@ public partial class TechnicalAssessment : ComponentBase, IDisposable
             return false;
         }
 
+        string? ownerToken = null;
+        if (activeLock is not null
+            && !_reportGraphLockService.TryGetOwnedOwnerToken(reportCode, out ownerToken))
+        {
+            return false;
+        }
+
+        if (activeLock is not null && !string.IsNullOrWhiteSpace(ownerToken))
+        {
+            _lockOwnerToken = ownerToken;
+            _activeReportLockKey = lockKey;
+            return true;
+        }
+
         _activeReportLockKey = lockKey;
-        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+        await _reportGraphLockService.TryAcquireAsync(
+            reportCode,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishReportLockAsync,
+            nameof(TechnicalAssessment),
+            nameof(RiskAssessment),
             action);
 
         return true;
@@ -318,13 +335,13 @@ public partial class TechnicalAssessment : ComponentBase, IDisposable
         var lockKey = _activeReportLockKey;
         if (string.IsNullOrWhiteSpace(lockKey))
         {
-            var reportCode = ResolveReportCodeForLock();
-            if (string.IsNullOrWhiteSpace(reportCode))
+            var fallbackReportCode = ResolveReportCodeForLock();
+            if (string.IsNullOrWhiteSpace(fallbackReportCode))
             {
                 return;
             }
 
-            lockKey = LiveUpdateRecordLock.BuildKey(reportCode);
+            lockKey = LiveUpdateRecordLock.BuildKey(fallbackReportCode);
         }
 
         var activeLock = RecordLockStateStore.GetActiveLocks()
@@ -343,26 +360,13 @@ public partial class TechnicalAssessment : ComponentBase, IDisposable
         }
 
         _activeReportLockKey = string.Empty;
-        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+        await _reportGraphLockService.ReleaseAsync(
+            LiveUpdateRecordLock.TryGetReportCode(lockKey, out var reportCode) ? reportCode : ResolveReportCodeForLock(),
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishReportLockAsync,
+            nameof(TechnicalAssessment),
+            nameof(RiskAssessment),
             action);
-    }
-
-    private async Task PublishReportLockAsync(string lockKey, bool isLocked, string action)
-    {
-        await _liveUpdatesPublisher.PublishToApplicationUsersAsync(new LiveUpdateEnvelope
-        {
-            EventName = isLocked ? LiveUpdateEventNames.RecordEditLocked : LiveUpdateEventNames.RecordEditReleased,
-            SourceModule = nameof(TechnicalAssessment),
-            OccurredOn = DateTime.Now,
-            ActorUserCode = _currentUserService?.UserCode,
-            Message = LiveUpdateRecordLockMessage.Build(lockKey, action, _currentUserService?.UserCode),
-            EntityType = nameof(RiskAssessment),
-            EntityCode = lockKey
-        });
     }
 
     #endregion

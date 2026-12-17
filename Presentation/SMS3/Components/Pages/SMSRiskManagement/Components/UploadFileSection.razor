@@ -6,7 +6,7 @@
 <RadzenFormField Text="Supporting Documents" Variant="Variant.Outlined" Style="width: 100%;" AllowFloatingLabel="false">
     <RadzenStack Gap="0.75rem" Class="rz-py-2 rz-px-2 rz-pb-2">
         <RadzenUpload Multiple="true"
-                      Change="@OnInputFileChange"
+                      Change="@HandleInputFileChangeAsync"
                       ChooseText="📄 Choose Files"
                       Class="hazard-upload"
                       Style="width: 100%;padding: 0.5rem; border: 1px solid #ccc; border-radius: 0.25rem;"
@@ -35,7 +35,7 @@
                                   Icon="clear_all"
                                   Text="Clear All"
                                   Size="ButtonSize.ExtraSmall"
-                                  Click="OnClearAllFiles" />
+                                  Click="@HandleClearAllFilesAsync" />
                 </RadzenStack>
 
                 <RadzenStack Gap="0.5rem">
@@ -74,7 +74,7 @@
                                                   Variant="Variant.Text"
                                                   Icon="delete"
                                                   Size="ButtonSize.ExtraSmall"
-                                                  Click="@(() => OnRemoveFile.InvokeAsync(fileIndex))"
+                                                  Click="@(() => HandleRemoveFileAsync(fileIndex))"
                                                   title="Remove file" />
                                 </RadzenStack>
                             </RadzenStack>
@@ -86,7 +86,8 @@
                                                 Change="@(_ => OnFilesChanged.InvokeAsync())"
                                                 class="@(string.IsNullOrWhiteSpace(file.Description) ? "default-validation-dropdown" : string.Empty)"
                                                 Style="width: 100%;" />
-                            </RadzenFormField>
+                             </RadzenFormField>
+
                             @if (string.IsNullOrWhiteSpace(file.Description))
                             {
                                 <RadzenText TextStyle="TextStyle.Caption" Style="color: var(--rz-danger);">
@@ -100,4 +101,32 @@
         }
     </RadzenStack>
 </RadzenFormField>
+
+<style>
+    .hazard-upload .rz-fileupload-choose {
+        min-height: 42px !important;
+        padding: 0.5rem 1rem !important;
+        font-size: 0.875rem !important;
+        font-weight: 500 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 0.4rem !important;
+        text-align: center !important;
+        background-color: var(--rz-primary) !important;
+        border-color: var(--rz-primary) !important;
+        color: #fff !important;
+    }
+
+    .hazard-upload .rz-fileupload-choose:hover,
+    .hazard-upload .rz-fileupload-choose:focus {
+        background-color: var(--rz-primary-dark) !important;
+        border-color: var(--rz-primary-dark) !important;
+    }
+
+    .hazard-upload .rz-fileupload-content,
+    .hazard-upload .rz-fileupload-files {
+        display: none !important;
+    }
+</style>
 

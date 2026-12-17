@@ -41,6 +41,7 @@ public partial class HazardLocationListing : ComponentBase, IEventReceiver, IDis
     [Inject] private ICurrentUserService _currentUserService { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
+    [Inject] private IReportGraphLockService _reportGraphLockService { get; set; } = default!;
     #endregion
 
     #region Properties
@@ -80,7 +81,7 @@ public partial class HazardLocationListing : ComponentBase, IEventReceiver, IDis
     public void Dispose()
     {
         EventBusDispatcher.Unregister(this);
-        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
+        _reportGraphLockService.StopHeartbeat(BuildCurrentSessionKey());
         _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
     }
 
@@ -159,11 +160,12 @@ public partial class HazardLocationListing : ComponentBase, IEventReceiver, IDis
         _activeRecordLockKey = lockKey;
         _activeReportCode = reportCode;
         _lockedRecordKeys.Add(lockKey);
-        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+        await _reportGraphLockService.TryAcquireAsync(
+            reportCode,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishRecordLockAsync,
+            nameof(HazardLocationListing),
+            nameof(HazardLocation),
             action);
         return true;
     }
@@ -184,11 +186,12 @@ public partial class HazardLocationListing : ComponentBase, IEventReceiver, IDis
         _activeRecordLockKey = string.Empty;
         _activeReportCode = string.Empty;
         _lockedRecordKeys.Remove(lockKey);
-        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+        await _reportGraphLockService.ReleaseAsync(
+            LiveUpdateRecordLock.TryGetReportCode(lockKey, out var reportCode) ? reportCode : _activeReportCode,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishRecordLockAsync,
+            nameof(HazardLocationListing),
+            nameof(HazardLocation),
             action);
     }
 

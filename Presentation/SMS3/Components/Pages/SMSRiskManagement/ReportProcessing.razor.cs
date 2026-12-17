@@ -86,6 +86,7 @@ public partial class ReportProcessing : ComponentBase, IEventReceiver, IDisposab
     private string _activeRecordLockKey = string.Empty;
     private string _activeReportCode = string.Empty;
     private bool _holdRecordLockAcrossNavigation = false;
+    [Inject] private IReportGraphLockService _reportGraphLockService { get; set; } = default!;
 
     private string _basicTextStyle = "font-size:smaller;font-weight: 600";
 
@@ -147,9 +148,9 @@ public void Dispose()
         _dispatcherRegistered = false;
     }
 
-    _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
     if (!_holdRecordLockAcrossNavigation)
     {
+        _reportGraphLockService.StopHeartbeat(BuildCurrentSessionKey());
         _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
     }
 }
@@ -232,11 +233,12 @@ private async Task<bool> TryAcquireRecordLockAsync(string? reportCode, string ac
     _activeRecordLockKey = lockKey;
     _activeReportCode = reportCode;
     _lockedRecordKeys.Add(lockKey);
-    await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+    await _reportGraphLockService.TryAcquireAsync(
+        reportCode,
         BuildCurrentSessionKey(),
-        lockKey,
         _currentUserService?.UserCode,
-        PublishRecordLockAsync,
+        nameof(ReportProcessing),
+        nameof(Report),
         action);
     return true;
 }
@@ -244,6 +246,7 @@ private async Task<bool> TryAcquireRecordLockAsync(string? reportCode, string ac
 private async Task ReleaseActiveRecordLockAsync(string action)
 {
     var lockKey = _activeRecordLockKey;
+    var reportCode = _activeReportCode;
     if (string.IsNullOrWhiteSpace(lockKey) && !string.IsNullOrWhiteSpace(_activeReportCode))
     {
         lockKey = LiveUpdateRecordLock.BuildKey(_activeReportCode);
@@ -254,30 +257,23 @@ private async Task ReleaseActiveRecordLockAsync(string action)
         return;
     }
 
+    if (string.IsNullOrWhiteSpace(reportCode)
+        && LiveUpdateRecordLock.TryGetReportCode(lockKey, out var parsedReportCode))
+    {
+        reportCode = parsedReportCode;
+    }
+
     _activeRecordLockKey = string.Empty;
     _activeReportCode = string.Empty;
     _holdRecordLockAcrossNavigation = false;
     _lockedRecordKeys.Remove(lockKey);
-    await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+    await _reportGraphLockService.ReleaseAsync(
+        reportCode,
         BuildCurrentSessionKey(),
-        lockKey,
         _currentUserService?.UserCode,
-        PublishRecordLockAsync,
+        nameof(ReportProcessing),
+        nameof(Report),
         action);
-}
-
-private async Task PublishRecordLockAsync(string lockKey, bool isLocked, string action)
-{
-    await _liveUpdatesPublisher.PublishToApplicationUsersAsync(new LiveUpdateEnvelope
-    {
-        EventName = isLocked ? LiveUpdateEventNames.RecordEditLocked : LiveUpdateEventNames.RecordEditReleased,
-        SourceModule = nameof(ReportProcessing),
-        OccurredOn = DateTime.Now,
-        ActorUserCode = _currentUserService?.UserCode,
-        Message = LiveUpdateRecordLockMessage.Build(lockKey, action, _currentUserService?.UserCode),
-        EntityType = nameof(Report),
-        EntityCode = lockKey
-    });
 }
 
 private async Task OnReportActionClicked(string? reportId, string navigationUrl, string action)

@@ -53,6 +53,7 @@ public sealed class MitigationRepository : BaseRepository<MitigationRepository, 
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmMitigationHazardCode, mitigation.HazardCode));
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmMitigationName, mitigation.Name ?? (object)DBNull.Value));
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmMitigationDescription, mitigation.Description ?? (object)DBNull.Value));
+            
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmMitigationType, mitigation.Type ?? (object)DBNull.Value));
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmMitigationStatus, mitigation.Status ?? MitigationStatus.PendingApproval.Value));
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmMitigationRiskAssessmentCode, mitigation.RiskAssessmentCode ?? (object)DBNull.Value));
@@ -75,31 +76,9 @@ public sealed class MitigationRepository : BaseRepository<MitigationRepository, 
             
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmMitigationResourceRequirements, mitigation.ResourceRequirements ?? (object)DBNull.Value));
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmMitigationEstimatedHours, mitigation.EstimatedHours ?? (object)DBNull.Value));
-            
 
-            // Effectiveness Properties
-            
-
-            // Monitoring Properties
-            
-
-            // Risk Reduction Properties
-            
-
-            // Dependency Properties
-            
-
-            // Planning Properties
-            
-
-            // Testing Properties
-            
-
-            // Validation Properties
-            
-
-            // Additional Properties
-           
+            //CLOSING
+            cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmMitigationNotes, mitigation.Notes ?? (object)DBNull.Value));
             // Audit Fields
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmCreatedBy, mitigation.CreatedBy));
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmCreatedDate, DateTime.Now));
@@ -256,31 +235,10 @@ public sealed class MitigationRepository : BaseRepository<MitigationRepository, 
             
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmMitigationResourceRequirements, mitigation.ResourceRequirements ?? (object)DBNull.Value));
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmMitigationEstimatedHours, mitigation.EstimatedHours ?? (object)DBNull.Value));
-            
 
-            // Effectiveness Properties
-            
+            // Closing 
+            cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmMitigationNotes, mitigation.Notes ?? (object)DBNull.Value));
 
-            // Monitoring Properties
-            
-
-            // Risk Reduction Properties
-            
-
-            // Dependency Properties
-            
-
-            // Planning Properties
-           
-
-            // Testing Properties
-            
-
-            // Validation Properties
-           
-
-            // Additional Properties
-            
 
             // Audit Fields
             cmd.Parameters.Add(DataAccess.Parameter(ParameterNames.pmUpdatedBy, mitigation.UpdatedBy));

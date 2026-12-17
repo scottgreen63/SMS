@@ -30,6 +30,7 @@ public partial class ReportValidation : ComponentBase
     [Inject] private IEmailNotificationExecutionModeResolver _emailNotificationExecutionModeResolver { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
+    [Inject] private IReportGraphLockService _reportGraphLockService { get; set; } = default!;
 
     // Form Data Properties - Using Smart Enum
     private ValidationDecision? _selectedValidationDecision { get; set; }
@@ -78,6 +79,7 @@ public partial class ReportValidation : ComponentBase
     //private string CurrentStatus { get; set;}= string.Empty; // ExistingValidation?.Status ?? "New";
     private bool _isProcessing { get; set; } = false;
     private string _activeValidationLockKey = string.Empty;
+    private string? _lockOwnerToken;
 
     
 
@@ -106,7 +108,7 @@ public partial class ReportValidation : ComponentBase
 
     private string BuildValidationLockKey(string reportId)
     {
-        return $"ReportValidation:{reportId?.Trim()}";
+        return LiveUpdateRecordLock.BuildKey(reportId);
     }
 
     private async Task<bool> TryAcquireValidationLockAsync(string action)
@@ -119,15 +121,24 @@ public partial class ReportValidation : ComponentBase
         var lockKey = BuildValidationLockKey(ReportId);
         if (RecordLockStateStore.IsLockKeyLocked(lockKey))
         {
-            return false;
+            if (!_reportGraphLockService.TryGetOwnedOwnerToken(ReportId, out var ownerToken)
+                || string.IsNullOrWhiteSpace(ownerToken))
+            {
+                return false;
+            }
+
+            _lockOwnerToken = ownerToken;
+            _activeValidationLockKey = lockKey;
+            return true;
         }
 
         _activeValidationLockKey = lockKey;
-        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+        await _reportGraphLockService.TryAcquireAsync(
+            ReportId,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishValidationLockAsync,
+            nameof(ReportValidation),
+            nameof(Report),
             action);
         return true;
     }
@@ -146,55 +157,28 @@ public partial class ReportValidation : ComponentBase
         }
 
         _activeValidationLockKey = string.Empty;
-        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+        await _reportGraphLockService.ReleaseAsync(
+            ReportId,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishValidationLockAsync,
+            nameof(ReportValidation),
+            nameof(Report),
             action);
     }
 
     private async Task ReleaseAllOwnedLocksAsync(string action)
     {
         _activeValidationLockKey = string.Empty;
-        await _recordLockLeaseCoordinator.ReleaseOwnedLocksAsync(
+        await _reportGraphLockService.ReleaseOwnedAsync(
             _currentUserService?.UserCode,
-            PublishValidationLockAsync,
+            nameof(ReportValidation),
+            nameof(Report),
             action);
-    }
-
-    private async Task PublishValidationLockAsync(string lockKey, bool isLocked, string reason)
-    {
-        try
-        {
-            if (string.IsNullOrWhiteSpace(lockKey))
-            {
-                return;
-            }
-
-            var envelope = new LiveUpdateEnvelope
-            {
-                EventName = isLocked ? LiveUpdateEventNames.RecordEditLocked : LiveUpdateEventNames.RecordEditReleased,
-                SourceModule = "ReportValidation",
-                OccurredOn = DateTime.Now,
-                ActorUserCode = _currentUserService?.UserCode,
-                Severity = "Info",
-                Message = LiveUpdateRecordLockMessage.Build(lockKey, reason, _currentUserService?.UserCode),
-                EntityType = "Report",
-                EntityCode = lockKey
-            };
-
-            await _liveUpdatesPublisher.PublishToApplicationUsersAsync(envelope);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to publish validation lock state for report {ReportId}", ReportId);
-        }
     }
 
     private string BuildCurrentSessionKey()
     {
-        return $"report-validation:{_currentUserService?.UserCode}:{GetHashCode()}";
+        return _lockOwnerToken ??= $"report-validation:{_currentUserService?.UserCode}:{GetHashCode()}";
     }
 
     #region Data Loading

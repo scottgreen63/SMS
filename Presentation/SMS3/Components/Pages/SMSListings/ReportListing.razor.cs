@@ -54,6 +54,7 @@ public partial class ReportListing : ComponentBase, IEventReceiver, IDisposable
     [Inject] private INotificationHelper _notificationHelper { get; set; } = default!;
     [Inject] private ILiveUpdatesPublisher _liveUpdatesPublisher { get; set; } = default!;
     [Inject] private IRecordLockLeaseCoordinator _recordLockLeaseCoordinator { get; set; } = default!;
+    [Inject] private IReportGraphLockService _reportGraphLockService { get; set; } = default!;
     [Inject] private IReportValidationResetService _reportValidationResetService { get; set; } = default!;
 
     // NEW: EventBus Integration
@@ -214,9 +215,9 @@ public partial class ReportListing : ComponentBase, IEventReceiver, IDisposable
     public void Dispose()
     {
         EventBusDispatcher.Unregister(this);
-        _recordLockLeaseCoordinator.StopHeartbeat(BuildCurrentSessionKey());
         if (!_holdRecordLockAcrossNavigation)
         {
+            _reportGraphLockService.StopHeartbeat(BuildCurrentSessionKey());
             _ = InvokeAsync(() => ReleaseActiveRecordLockAsync("NavigationAway"));
         }
     }
@@ -296,11 +297,12 @@ public partial class ReportListing : ComponentBase, IEventReceiver, IDisposable
         _activeRecordLockKey = lockKey;
         _activeReportCode = reportCode;
         _lockedRecordKeys.Add(lockKey);
-        await _recordLockLeaseCoordinator.OnLockAcquiredAsync(
+        await _reportGraphLockService.TryAcquireAsync(
+            reportCode,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishRecordLockAsync,
+            nameof(ReportListing),
+            nameof(Report),
             action);
         return true;
     }
@@ -322,11 +324,12 @@ public partial class ReportListing : ComponentBase, IEventReceiver, IDisposable
         _activeReportCode = string.Empty;
         _holdRecordLockAcrossNavigation = false;
         _lockedRecordKeys.Remove(lockKey);
-        await _recordLockLeaseCoordinator.OnLockReleasedAsync(
+        await _reportGraphLockService.ReleaseAsync(
+            LiveUpdateRecordLock.TryGetReportCode(lockKey, out var reportCode) ? reportCode : _activeReportCode,
             BuildCurrentSessionKey(),
-            lockKey,
             _currentUserService?.UserCode,
-            PublishRecordLockAsync,
+            nameof(ReportListing),
+            nameof(Report),
             action);
     }
 

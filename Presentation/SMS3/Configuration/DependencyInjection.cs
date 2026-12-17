@@ -113,6 +113,7 @@ public static class DependencyInjection
         services.AddScoped<INotificationBellRefreshService, NotificationBellRefreshService>();
         services.AddScoped<ILiveUpdatesPublisher, LiveUpdatesPublisher>();
         services.AddScoped<IRecordLockLeaseCoordinator, RecordLockLeaseCoordinator>();
+        services.AddScoped<IReportGraphLockService, ReportGraphLockService>();
 
         // EventBus UI Event Handlers
         services.AddScoped<UIEventHandler>();

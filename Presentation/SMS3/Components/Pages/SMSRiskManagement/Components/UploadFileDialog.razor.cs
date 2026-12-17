@@ -21,6 +21,7 @@ public partial class UploadFileDialog : ComponentBase
     [Parameter] public string HazardCode { get; set; } = default!;
     [Parameter] public string InvestigationCode { get; set; } = default!;
     [Parameter] public string? ReportCode { get; set; }
+    [Parameter] public string? FileCategory { get; set; }
     #endregion
 
     #region State Properties
@@ -276,7 +277,7 @@ public partial class UploadFileDialog : ComponentBase
                         UploadedDate = DateTime.Now,
                         IsActive = true,
                         Description = file.Description?.Trim(),
-                        Category = "Evidence"
+                         Category = string.IsNullOrWhiteSpace(FileCategory) ? "Evidence" : FileCategory.Trim()
                     };
 
                     // Send CreateHazardFileCommand
